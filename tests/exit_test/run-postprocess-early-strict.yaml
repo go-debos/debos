@@ -1,0 +1,16 @@
+---
+architecture: amd64
+strict: true
+
+# Check that a run action listed after a postprocess run action is an error
+# when the recipe opts in to strict parsing.
+
+actions:
+  - action: run
+    description: Run postprocess
+    postprocess: true
+    command: echo "Run postprocess"
+
+  - action: run
+    description: Run
+    command: echo "Run"
