@@ -98,6 +98,8 @@ expect_failure debos run-missing-script.yaml
 expect_failure debos run-no-exec.yaml
 expect_success debos run.yaml
 expect_failure debos partition-bad-gpt.yaml
+expect_success env http_proxy=http://unset.invalid debos -e DEBOS_TEST_VAR:value -e http_proxy: environ-var.yaml
+expect_failure debos environ-var.yaml
 expect_failure rename_command NOT_DEBOS debos good.yaml
 expect_success debos unknown-property.yaml
 expect_warning_once debos unknown-property.yaml
@@ -123,6 +125,8 @@ expect_success $SUDO debos unknown-property.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property.yaml --disable-fakemachine
 expect_success $SUDO debos unknown-property-recipe.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property-recipe.yaml --disable-fakemachine
+expect_success $SUDO env http_proxy=http://unset.invalid debos -e DEBOS_TEST_VAR:value -e http_proxy: environ-var.yaml --disable-fakemachine
+expect_failure $SUDO debos environ-var.yaml --disable-fakemachine
 
 echo
 if [[ $FAILURES -ne 0 ]]; then
