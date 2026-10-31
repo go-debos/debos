@@ -152,8 +152,11 @@ and data.
 `partuuid` (uses the partition UUID), `label` (uses fslabel) and `partlabel`
 (uses partlabel, GPT only). If `fsuuid` or `partuuid` are not explicitly set, the
 value generated when creating the image is used. If `fslabel` or `partlabel` are
-not explicitly set, the partition name is used. Labels used as
-identifiers must not contain whitespace, quotes or backslashes.
+not explicitly set, the partition name is used. The identifier is read back
+from the partition, so it matches what udev reports even when e.g.
+`mkfsoptions` sets a different label or a long `partlabel` is truncated.
+Labels used as identifiers must not contain whitespace, quotes or
+backslashes.
 
 - extendedoptions -- list of additional filesystem extended options which need
 to be enabled for the partition.
@@ -459,7 +462,7 @@ func readPartitionTag(path, tag string) (string, error) {
 		return "", fmt.Errorf("failed to get %s of %s: %w", tag, path, err)
 	}
 
-	return strings.TrimSpace(string(value)), nil
+	return strings.TrimSuffix(string(value), "\n"), nil
 }
 
 // checkIdentifierLabel checks that label can identify a partition in
@@ -508,23 +511,38 @@ func (p *Partition) checkMountIdentifierLabel() error {
 func (i *ImagePartitionAction) partitionIdentifier(p *Partition, context *debos.Context) (string, error) {
 	switch p.MountIdentifier {
 	case "partuuid":
-		partUUID := p.PartUUID
-		if partUUID == "" {
-			dev, err := i.getPartitionDevice(p.number, *context)
-			if err != nil {
-				return "", err
-			}
-			partUUID, err = readPartitionTag(dev, "PART_ENTRY_UUID")
-			if err != nil {
-				return "", err
-			}
+		// Read back from the device to use the canonical form
+		dev, err := i.getPartitionDevice(p.number, *context)
+		if err != nil {
+			return "", err
+		}
+		partUUID, err := readPartitionTag(dev, "PART_ENTRY_UUID")
+		if err != nil {
+			return "", err
 		}
 
 		return "PARTUUID=" + partUUID, nil
-	case "label":
-		return "LABEL=" + p.FSLabel, nil
-	case "partlabel":
-		return "PARTLABEL=" + p.PartLabel, nil
+	case "label", "partlabel":
+		// Read back from the device, as mkfsoptions may override the
+		// filesystem label and GPT truncates long partition names
+		tag, prefix := "LABEL", "LABEL="
+		if p.MountIdentifier == "partlabel" {
+			tag, prefix = "PART_ENTRY_NAME", "PARTLABEL="
+		}
+
+		dev, err := i.getPartitionDevice(p.number, *context)
+		if err != nil {
+			return "", err
+		}
+		label, err := readPartitionTag(dev, tag)
+		if err != nil {
+			return "", err
+		}
+		if err := checkIdentifierLabel(label); err != nil {
+			return "", fmt.Errorf("partition '%s' has unusable %s: %w", p.Name, tag, err)
+		}
+
+		return prefix + label, nil
 	default:
 		if p.FSUUID == "" {
 			return "", fmt.Errorf("partition '%s' has no filesystem UUID", p.Name)
@@ -726,13 +744,14 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 		}
 	}
 
-	if p.FS != "none" && p.FSUUID == "" {
-		//nolint:gosec // blkid probe of a partition debos created; no shell is invoked.
-		uuid, err := exec.Command("blkid", "-o", "value", "-s", "UUID", "-p", "-c", "none", path).Output()
+	// Always read back the UUID, as mkfs may store it in a different
+	// form (e.g. case or formatting) than the one configured.
+	if p.FS != "none" {
+		uuid, err := readPartitionTag(path, "UUID")
 		if err != nil {
-			return fmt.Errorf("failed to get uuid: %w", err)
+			return err
 		}
-		p.FSUUID = strings.TrimSpace(string(uuid))
+		p.FSUUID = uuid
 	}
 
 	return nil
