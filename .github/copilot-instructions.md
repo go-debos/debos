@@ -47,11 +47,6 @@ Building without these dependencies will fail with pkg-config errors about missi
    ```bash
    go build ./cmd/debos
    ```
-   Or with version info:
-   ```bash
-   DEBOS_VER=$(git describe --always --tags HEAD)
-   go build -ldflags="-X main.Version=${DEBOS_VER}" ./cmd/debos
-   ```
 
 5. **Verify build:**
    ```bash
@@ -168,7 +163,7 @@ The `.github/workflows/ci.yaml` runs:
 2. **man-page** job - Checks the man page can be generated from `README.md`
 
 3. **test** job - Matrix of 3 variants (arch, trixie, forky)
-   - Build with version: `go build -ldflags="-X main.Version=${DEBOS_VER}" ./cmd/debos`
+   - Build: `go build ./cmd/debos`
    - Run unit tests: `go test -v ./...`
    - Verify no skipped tests: `! grep -q SKIP test.out`
 
