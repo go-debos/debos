@@ -25,26 +25,10 @@ func determineVersionFromBuild() string {
 		return "unknown"
 	}
 
-	// Try vcs version first as it will only be set on a local build
-	var revision string
-	var modified bool
-	for _, setting := range info.Settings {
-		switch setting.Key {
-		case "vcs.revision":
-			revision = setting.Value
-		case "vcs.modified":
-			modified = setting.Value == "true"
-		}
-	}
-
-	if revision != "" {
-		if modified {
-			return revision + "-dirty"
-		}
-
-		return revision
-	}
-
+	// The go tool sets the module version for "go install pkg@version" and,
+	// since Go 1.24, derives a pseudo-version from the VCS tags for builds
+	// from a local checkout. Without either, such as for "go run", it is
+	// "(devel)".
 	if info.Main.Version != "" {
 		return info.Main.Version
 	}
