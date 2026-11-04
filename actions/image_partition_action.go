@@ -641,6 +641,32 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 	return nil
 }
 
+// attachLoopDevice attaches imagePath to a free loop device with partition
+// scanning enabled and the given sector size.
+//
+// The loop driver only creates partition devices when partition scanning is
+// enabled, which on kernels booted with loop.max_part=0 (the default) has to
+// be requested when attaching. go-losetup can set neither partition scanning
+// nor the sector size, so use losetup which configures both atomically with
+// LOOP_CONFIGURE.
+func attachLoopDevice(imagePath string, sectorSize int) (losetup.Device, error) {
+	dev, err := losetup.GetFree()
+	if err != nil {
+		return dev, fmt.Errorf("failed to get free loop device: %w", err)
+	}
+
+	command := []string{"losetup", "--partscan"}
+	if sectorSize != 512 {
+		command = append(command, "--sector-size", strconv.Itoa(sectorSize))
+	}
+	command = append(command, dev.Path(), imagePath)
+	if err := (debos.Command{}).Run("losetup", command...); err != nil {
+		return dev, fmt.Errorf("failed to attach %s: %w", dev.Path(), err)
+	}
+
+	return dev, nil
+}
+
 // PreNoMachine prepares the image-partition action to run without a fake
 // machine.
 func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
@@ -659,10 +685,10 @@ func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
 		return fmt.Errorf("couldn't close image file: %w", err)
 	}
 
-	// losetup.Attach() can fail due to concurrent attaches in other processes
+	// Attaching can fail due to concurrent attaches in other processes
 	retries := 60
 	for t := 1; t <= retries; t++ {
-		i.loopDev, err = losetup.Attach(imagePath, 0, false)
+		i.loopDev, err = attachLoopDevice(imagePath, context.SectorSize)
 		if err == nil {
 			break
 		}
@@ -672,16 +698,6 @@ func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
 
 	if err != nil {
 		return fmt.Errorf("failed to setup loop device: %w", err)
-	}
-
-	// go-losetup doesn't provide a way to change the loop device sector size
-	// see https://github.com/freddierice/go-losetup/pull/10
-	if context.SectorSize != 512 {
-		command := []string{"losetup", "--sector-size", strconv.Itoa(context.SectorSize), i.loopDev.Path()}
-		err = debos.Command{}.Run("losetup", command...)
-		if err != nil {
-			return fmt.Errorf("failed to set loop device sector size: %w", err)
-		}
 	}
 
 	context.Image = i.loopDev.Path()
