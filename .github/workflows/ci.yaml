@@ -85,11 +85,8 @@ jobs:
     - name: Set safe directory in container
       run: /usr/bin/git config --global --add safe.directory ${GITHUB_WORKSPACE}
 
-    - name: Define debos version
-      run: echo "DEBOS_VER=$(git describe --always --tags HEAD)" >> "$GITHUB_ENV"
-
     - name: Test build
-      run: go build -ldflags="-X main.Version=${DEBOS_VER}" ./cmd/debos
+      run: go build ./cmd/debos
 
     - name: Print debos version
       run: ./debos --version
@@ -109,6 +106,9 @@ jobs:
     steps:
       - name: Repository checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: tree:0
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -133,7 +133,6 @@ jobs:
           tags: debos
           cache-from: type=local,src=/tmp/.build-cache
           cache-to: type=local,dest=/tmp/.build-cache,mode=max
-          build-args: DEBOS_VER=${{ env.DEBOS_VER }}
 
       # WORKAROUND:
       # Docker buildx cannot export multi-platform images with type=docker,

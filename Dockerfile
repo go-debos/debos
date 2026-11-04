@@ -30,11 +30,10 @@ RUN --mount=type=secret,id=cacert,target=/tmp/host-ca-certificates.crt \
         update-ca-certificates; \
     fi
 
-# Build debos
-ARG DEBOS_VER
+# Build debos; the go tool stamps the version from the git checkout
 COPY . $GOPATH/src/github.com/go-debos/debos
 WORKDIR $GOPATH/src/github.com/go-debos/debos/cmd/debos
-RUN go install -ldflags="-X main.Version=${DEBOS_VER}" ./...
+RUN go install ./...
 
 # Install the latest archlinux-keyring, since the one in Debian is bound
 # to get outdated sooner or later.
