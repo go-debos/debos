@@ -104,7 +104,7 @@ func (pf *PackAction) Run(context *debos.Context) error {
 		command = append(command, tarOpts[pf.Compression])
 	}
 
-	subdir, err := debos.RootRelativePath(context.Rootdir, pf.Subdir)
+	subdir, err := debos.RootRelativePath(pf.Subdir)
 	if err != nil {
 		return fmt.Errorf("invalid subdir %s: %w", pf.Subdir, err)
 	}

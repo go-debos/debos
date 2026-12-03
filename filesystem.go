@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 // CleanPathAt returns path cleaned, resolved relative to at when it is not
@@ -66,11 +67,15 @@ func CopyFile(src, dst string, mode os.FileMode) (err error) {
 
 		return err
 	}
+	if err = tmp.Chmod(mode); err != nil {
+		err = fmt.Errorf("failed to chmod %s: %w", tmp.Name(), err)
+		if closeErr := tmp.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to close %s: %w", tmp.Name(), closeErr))
+		}
+		return err
+	}
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("failed to close %s: %w", tmp.Name(), err)
-	}
-	if err = os.Chmod(tmp.Name(), mode); err != nil {
-		return fmt.Errorf("failed to chmod %s: %w", tmp.Name(), err)
 	}
 
 	if err = os.Rename(tmp.Name(), dst); err != nil {
@@ -83,20 +88,29 @@ func CopyFile(src, dst string, mode os.FileMode) (err error) {
 // CopySymlink creates a symlink at dst pointing to link, replacing an existing
 // file or symlink at dst. Like CopyFile, it fails if dst is a directory.
 func CopySymlink(link, dst string) (err error) {
-	tmpDir, err := os.MkdirTemp(filepath.Dir(dst), ".debos-link-")
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), ".debos-link-")
 	if err != nil {
-		return fmt.Errorf("failed to create temporary directory for %s: %w", dst, err)
+		return fmt.Errorf("failed to create temporary file for %s: %w", dst, err)
 	}
-	defer func() {
-		if removeErr := os.RemoveAll(tmpDir); removeErr != nil {
-			err = errors.Join(err, fmt.Errorf("failed to remove %s: %w", tmpDir, removeErr))
-		}
-	}()
-
-	tmp := filepath.Join(tmpDir, "link")
+	tmp := tmpFile.Name()
+	if err = tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to close %s: %w", tmp, err)
+	}
+	if err = os.Remove(tmp); err != nil {
+		return fmt.Errorf("failed to remove %s: %w", tmp, err)
+	}
 	if err = os.Symlink(link, tmp); err != nil {
 		return fmt.Errorf("failed to create symlink %s: %w", tmp, err)
 	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if removeErr := os.Remove(tmp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("failed to remove %s: %w", tmp, removeErr))
+		}
+	}()
 
 	if err = os.Rename(tmp, dst); err != nil {
 		return fmt.Errorf("failed to rename %s to %s: %w", tmp, dst, err)
@@ -163,6 +177,8 @@ func RealPath(path string) (string, error) {
 
 // RestrictedPath joins dest to prefix and returns the result, or an error if
 // it would lexically point outside of prefix. It does not resolve symlinks.
+//
+// Deprecated: use RootRelativePath and os.Root for traversal-resistant access.
 func RestrictedPath(prefix, dest string) (string, error) {
 	var err error
 	destination := path.Join(prefix, dest)
@@ -182,19 +198,11 @@ func RestrictedPath(prefix, dest string) (string, error) {
 	return destination, nil
 }
 
-// RootRelativePath returns the path of dest relative to prefix.
-func RootRelativePath(prefix, dest string) (string, error) {
-	destination, err := RestrictedPath(prefix, dest)
-	if err != nil {
-		return "", err
-	}
-	base, err := filepath.Abs(prefix)
-	if err != nil {
-		return "", fmt.Errorf("failed to get absolute path of %s: %w", prefix, err)
-	}
-	relative, err := filepath.Rel(base, destination)
-	if err != nil {
-		return "", fmt.Errorf("failed to get relative path of %s: %w", destination, err)
+// RootRelativePath converts a recipe path to a local path suitable for os.Root.
+func RootRelativePath(dest string) (string, error) {
+	relative := filepath.Clean(strings.TrimLeft(dest, string(filepath.Separator)))
+	if !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("path points outside of root: %s", dest)
 	}
 
 	return relative, nil

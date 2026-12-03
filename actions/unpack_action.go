@@ -47,6 +47,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/go-debos/debos"
 )
@@ -98,9 +99,15 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 		origin = context.Artifactdir
 	}
 
-	infile, err := debos.RestrictedPath(origin, pf.File)
-	if err != nil {
-		return fmt.Errorf("invalid file %s: %w", pf.File, err)
+	infile := origin
+	name := ""
+	if pf.File != "" {
+		var err error
+		name, err = debos.RootRelativePath(pf.File)
+		if err != nil {
+			return fmt.Errorf("invalid file %s: %w", pf.File, err)
+		}
+		infile = filepath.Join(origin, name)
 	}
 
 	archive, err := debos.NewArchive(infile)
@@ -111,18 +118,14 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 	if pf.File == "" {
 		input, err = os.Open(origin)
 	} else {
-		var name string
-		name, err = debos.RootRelativePath(origin, pf.File)
-		if err == nil {
-			input, err = os.OpenInRoot(origin, name)
-		}
+		input, err = os.OpenInRoot(origin, name)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to open archive %s: %w", infile, err)
 	}
 	defer func() { _ = input.Close() }()
 
-	destDir, err := debos.RootRelativePath(context.Rootdir, pf.Destdir)
+	destDir, err := debos.RootRelativePath(pf.Destdir)
 	if err != nil {
 		return fmt.Errorf("invalid destdir %s: %w", pf.Destdir, err)
 	}

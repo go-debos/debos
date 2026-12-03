@@ -47,7 +47,7 @@ type OverlayAction struct {
 
 // Verify checks the properties of the overlay action.
 func (overlay *OverlayAction) Verify(context *debos.Context) error {
-	if _, err := debos.RestrictedPath(context.Rootdir, overlay.Destination); err != nil {
+	if _, err := debos.RootRelativePath(overlay.Destination); err != nil {
 		return fmt.Errorf("invalid destination %s: %w", overlay.Destination, err)
 	}
 
@@ -79,7 +79,7 @@ func (overlay *OverlayAction) Run(context *debos.Context) error {
 	}
 
 	source := debos.CleanPathAt(overlay.Source, origin)
-	destination, err := debos.RootRelativePath(context.Rootdir, overlay.Destination)
+	destination, err := debos.RootRelativePath(overlay.Destination)
 	if err != nil {
 		return fmt.Errorf("invalid destination %s: %w", overlay.Destination, err)
 	}

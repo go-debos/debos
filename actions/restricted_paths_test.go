@@ -40,9 +40,18 @@ func TestRootedActionPaths(t *testing.T) {
 	require.NoError(t, writer.Close())
 	require.NoError(t, f.Close())
 
-	unpack := actions.UnpackAction{File: "input.tar", Destdir: "/local/extracted"}
+	require.NoError(t, os.Symlink("input.tar", filepath.Join(artifacts, "local.tar")))
+	unpack := actions.UnpackAction{File: "/local.tar", Destdir: "from-link"}
 	require.NoError(t, unpack.Run(ctx))
-	contents, err := os.ReadFile(filepath.Join(root, "inside", "extracted", "file"))
+	contents, err := os.ReadFile(filepath.Join(root, "from-link", "file"))
+	require.NoError(t, err)
+	require.Equal(t, "contents", string(contents))
+	unpack.File = "../input.tar"
+	require.Error(t, unpack.Run(ctx))
+
+	unpack = actions.UnpackAction{File: "input.tar", Destdir: "/local/extracted"}
+	require.NoError(t, unpack.Run(ctx))
+	contents, err = os.ReadFile(filepath.Join(root, "inside", "extracted", "file"))
 	require.NoError(t, err)
 	require.Equal(t, "contents", string(contents))
 	unpack.Origin, unpack.File, unpack.Destdir = "archive", "", "from-origin"

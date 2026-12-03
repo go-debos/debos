@@ -124,3 +124,32 @@ func TestRestrictedPathBoundary(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestRootRelativePath(t *testing.T) {
+	for name, expected := range map[string]string{
+		"": ".", "/": ".", "/inside": "inside", "a/../inside": "inside",
+	} {
+		result, err := debos.RootRelativePath(name)
+		require.NoError(t, err, name)
+		require.Equal(t, expected, result)
+	}
+	for _, name := range []string{"../outside", "/../outside", "a/../../outside"} {
+		_, err := debos.RootRelativePath(name)
+		require.Error(t, err, name)
+	}
+}
+
+func TestCopyFileModeAndReplacement(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "source"), filepath.Join(dir, "destination")
+	require.NoError(t, os.WriteFile(src, []byte("new"), 0o600))
+	require.NoError(t, os.WriteFile(dst, []byte("old"), 0o600))
+
+	require.NoError(t, debos.CopyFile(src, dst, 0o751))
+	info, err := os.Stat(dst)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o751), info.Mode().Perm())
+	content, err := os.ReadFile(dst)
+	require.NoError(t, err)
+	require.Equal(t, "new", string(content))
+}
