@@ -2,6 +2,7 @@ package actions_test
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +47,20 @@ func TestRootedActionPaths(t *testing.T) {
 	require.Equal(t, "contents", string(contents))
 	unpack.Origin, unpack.File, unpack.Destdir = "archive", "", "from-origin"
 	require.NoError(t, unpack.Run(ctx))
+	zipFile, err := os.Create(filepath.Join(artifacts, "input.zip"))
+	require.NoError(t, err)
+	zipWriter := zip.NewWriter(zipFile)
+	entry, err := zipWriter.Create("file")
+	require.NoError(t, err)
+	_, err = entry.Write([]byte("zip contents"))
+	require.NoError(t, err)
+	require.NoError(t, zipWriter.Close())
+	require.NoError(t, zipFile.Close())
+	unpack.Origin, unpack.File, unpack.Destdir = "", "input.zip", "zip"
+	require.NoError(t, unpack.Run(ctx))
+	contents, err = os.ReadFile(filepath.Join(root, "zip", "file"))
+	require.NoError(t, err)
+	require.Equal(t, "zip contents", string(contents))
 	unpack.Origin, unpack.File, unpack.Destdir = "", "input.tar", "escape/new"
 	require.Error(t, unpack.Run(ctx))
 	_, err = os.Stat(filepath.Join(outside, "new"))
@@ -57,9 +72,15 @@ func TestRootedActionPaths(t *testing.T) {
 
 	source := filepath.Join(artifacts, "source")
 	require.NoError(t, os.Mkdir(source, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(source, "file"), []byte("overlay"), 0o644))
+	overlay := actions.OverlayAction{Source: "source", Destination: "/local"}
+	require.NoError(t, overlay.Run(ctx))
+	contents, err = os.ReadFile(filepath.Join(root, "inside", "file"))
+	require.NoError(t, err)
+	require.Equal(t, "overlay", string(contents))
 	require.NoError(t, os.Mkdir(filepath.Join(source, "escape"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(source, "escape", "file"), []byte("overlay"), 0o644))
-	overlay := actions.OverlayAction{Source: "source", Destination: "/"}
+	overlay.Destination = "/"
 	require.Error(t, overlay.Run(ctx))
 	_, err = os.Stat(filepath.Join(outside, "file"))
 	require.ErrorIs(t, err, os.ErrNotExist)

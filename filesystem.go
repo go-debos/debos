@@ -162,7 +162,7 @@ func RealPath(path string) (string, error) {
 }
 
 // RestrictedPath joins dest to prefix and returns the result, or an error if
-// it would point outside of prefix.
+// it would lexically point outside of prefix. It does not resolve symlinks.
 func RestrictedPath(prefix, dest string) (string, error) {
 	var err error
 	destination := path.Join(prefix, dest)
@@ -207,7 +207,7 @@ func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
 		}
 		target := filepath.Join(desttree, suffix)
 		if info.IsDir() {
-			if err := root.Mkdir(target, info.Mode()); err != nil && !errors.Is(err, os.ErrExist) {
+			if err := root.Mkdir(target, info.Mode()&^os.ModeType); err != nil && !errors.Is(err, os.ErrExist) {
 				return fmt.Errorf("failed to create directory %s: %w", target, err)
 			}
 			dir, err := root.OpenRoot(target)
