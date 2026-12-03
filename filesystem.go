@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 )
 
 // CleanPathAt returns path cleaned, resolved relative to at when it is not
@@ -171,9 +170,100 @@ func RestrictedPath(prefix, dest string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to get absolute path of %s: %w", destination, err)
 	}
-	if !strings.HasPrefix(destination, prefix) {
+	base, err := filepath.Abs(prefix)
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path of %s: %w", prefix, err)
+	}
+	relative, err := filepath.Rel(base, destination)
+	if err != nil || !filepath.IsLocal(relative) {
 		return "", fmt.Errorf("resulting path points outside of prefix '%s': '%s'", prefix, destination)
 	}
 
 	return destination, nil
+}
+
+// RootRelativePath returns the path of dest relative to prefix.
+func RootRelativePath(prefix, dest string) (string, error) {
+	destination, err := RestrictedPath(prefix, dest)
+	if err != nil {
+		return "", err
+	}
+	base, err := filepath.Abs(prefix)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Rel(base, destination)
+}
+
+// CopyTreeInRoot copies sourcetree to a destination relative to root.
+func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
+	return filepath.Walk(sourcetree, func(p string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return fmt.Errorf("failed to walk %s: %w", p, walkErr)
+		}
+		suffix, err := filepath.Rel(sourcetree, p)
+		if err != nil {
+			return fmt.Errorf("failed to get relative path for %s: %w", p, err)
+		}
+		target := filepath.Join(desttree, suffix)
+		if info.IsDir() {
+			if err := root.Mkdir(target, info.Mode()); err != nil && !errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("failed to create directory %s: %w", target, err)
+			}
+			dir, err := root.OpenRoot(target)
+			if err != nil {
+				return fmt.Errorf("failed to open directory %s: %w", target, err)
+			}
+			defer dir.Close()
+			return nil
+		}
+		parent, err := root.Open(filepath.Dir(target))
+		if err != nil {
+			return fmt.Errorf("failed to open parent of %s: %w", target, err)
+		}
+		defer parent.Close()
+		pinnedTarget := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", parent.Fd()), filepath.Base(target))
+		switch info.Mode() & os.ModeType {
+		case 0:
+			err = CopyFile(p, pinnedTarget, info.Mode())
+		case os.ModeSymlink:
+			var link string
+			link, err = os.Readlink(p)
+			if err == nil {
+				err = CopySymlink(link, pinnedTarget)
+			}
+		default:
+			return fmt.Errorf("file %s with mode %v not handled", p, info.Mode())
+		}
+		if err != nil {
+			return fmt.Errorf("failed to copy %s: %w", p, err)
+		}
+		return nil
+	})
+}
+
+// MkdirAllInRoot creates a directory and its parents relative to root.
+func MkdirAllInRoot(root *os.Root, name string, mode os.FileMode) error {
+	if !filepath.IsLocal(name) {
+		return fmt.Errorf("invalid root-relative directory %s", name)
+	}
+	if name == "." {
+		return nil
+	}
+	if err := MkdirAllInRoot(root, filepath.Dir(name), mode); err != nil {
+		return err
+	}
+	if err := root.Mkdir(name, mode); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		info, statErr := root.Stat(name)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", name)
+		}
+	}
+	return nil
 }

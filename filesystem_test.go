@@ -112,3 +112,15 @@ func TestCopyTreeSymlinkedSourceCreatesMissingDestination(t *testing.T) {
 	require.NoError(t, err)
 	require.NotZero(t, info.Mode()&os.ModeSymlink)
 }
+
+func TestRestrictedPathBoundary(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "root")
+	for _, name := range []string{"", ".", "/inside", "a/../inside"} {
+		_, err := debos.RestrictedPath(base, name)
+		require.NoError(t, err)
+	}
+	for _, name := range []string{"../outside", "../root-sibling"} {
+		_, err := debos.RestrictedPath(base, name)
+		require.Error(t, err)
+	}
+}

@@ -30,6 +30,7 @@ type Command struct {
 	Dir          string            // Working dir to run command in
 	Chroot       string            // Run in the chroot at path
 	ChrootMethod ChrootEnterMethod // Method to enter the chroot
+	ExtraFiles   []*os.File        // Files inherited by the command starting at descriptor 3
 
 	bindMounts []string /// Items to bind mount
 	extraEnv   []string // Extra environment variables to set
@@ -271,6 +272,7 @@ func (cmd Command) Run(label string, cmdline ...string) (err error) {
 
 	//nolint:gosec // Running recipe-provided commands is debos' purpose.
 	exe := exec.Command(options[0], options[1:]...)
+	exe.ExtraFiles = cmd.ExtraFiles
 	w := newCommandWrapper(label)
 
 	exe.Stdin = nil

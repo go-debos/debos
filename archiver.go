@@ -26,6 +26,7 @@ type ArchiveBase struct {
 	file    string // Path to archive file
 	atype   ArchiveType
 	options map[any]any // Archiver-depending map with additional hints
+	files   []*os.File
 }
 
 // ArchiveTar is a tarball, optionally compressed.
@@ -61,6 +62,23 @@ type Archive struct {
 	Archiver
 }
 
+// UnpackWithFiles extracts an archive while passing files to the unpacker.
+// The files are inherited as descriptors starting at 3.
+func (arc *Archive) UnpackWithFiles(destination string, files ...*os.File) error {
+	setter, ok := arc.Archiver.(interface{ setFiles([]*os.File) })
+	if !ok {
+		return errors.New("archive does not support inherited files")
+	}
+	setter.setFiles(files)
+	defer setter.setFiles(nil)
+
+	return arc.Unpack(destination)
+}
+
+func (arc *ArchiveBase) setFiles(files []*os.File) {
+	arc.files = files
+}
+
 // Unpack archive as is.
 func (arc *ArchiveBase) Unpack(_ string) error {
 	return fmt.Errorf("Unpack is not supported for '%s'", arc.file)
@@ -88,11 +106,13 @@ func (arc *ArchiveBase) AddOption(key, value any) error {
 func (arc *ArchiveBase) Type() ArchiveType { return arc.atype }
 
 // Helper function for unpacking with external tool.
-func unpack(command []string, destination string) error {
-	if err := os.MkdirAll(destination, 0o755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", destination, err)
+func unpack(command []string, destination string, files []*os.File) error {
+	if len(files) == 0 {
+		if err := os.MkdirAll(destination, 0o755); err != nil {
+			return fmt.Errorf("failed to create directory %s: %w", destination, err)
+		}
 	}
-	err := Command{}.Run("unpack", command...)
+	err := (Command{ExtraFiles: files}).Run("unpack", command...)
 	if err != nil {
 		return fmt.Errorf("failed to unpack to %s: %w", destination, err)
 	}
@@ -147,7 +167,7 @@ func (tar *ArchiveTar) Unpack(destination string) error {
 	}
 	command = append(command, "-f", tar.file)
 
-	return unpack(command, destination)
+	return unpack(command, destination, tar.files)
 }
 
 // RelaxedUnpack extracts the tarball into destination, ignoring ownership
@@ -198,7 +218,7 @@ func (tar *ArchiveTar) AddOption(key, value any) error {
 func (zip *ArchiveZip) Unpack(destination string) error {
 	command := []string{"unzip", zip.file, "-d", destination}
 
-	return unpack(command, destination)
+	return unpack(command, destination, zip.files)
 }
 
 // RelaxedUnpack is the same as Unpack, as unzip has no relaxed mode.
@@ -210,7 +230,7 @@ func (zip *ArchiveZip) RelaxedUnpack(destination string) error {
 func (deb *ArchiveDeb) Unpack(destination string) error {
 	command := []string{"dpkg", "-x", deb.file, destination}
 
-	return unpack(command, destination)
+	return unpack(command, destination, deb.files)
 }
 
 // RelaxedUnpack is the same as Unpack, as dpkg-deb has no relaxed mode.

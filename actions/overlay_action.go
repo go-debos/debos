@@ -21,6 +21,8 @@ Optional properties:
 - destination -- absolute path in the target rootfs where 'source' will be copied.
 Any missing parent directories will be created. All existing files will be overwritten.
 If destination isn't set the root of the target rootfs will be used.
+Symlinks traversed in the destination must be relative and remain inside the
+target rootfs.
 */
 package actions
 
@@ -29,7 +31,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path"
+	"path/filepath"
 
 	"github.com/go-debos/debos"
 )
@@ -77,21 +79,26 @@ func (overlay *OverlayAction) Run(context *debos.Context) error {
 	}
 
 	source := debos.CleanPathAt(overlay.Source, origin)
-	destination, err := debos.RestrictedPath(context.Rootdir, overlay.Destination)
+	destination, err := debos.RootRelativePath(context.Rootdir, overlay.Destination)
 	if err != nil {
 		return fmt.Errorf("invalid destination %s: %w", overlay.Destination, err)
 	}
 
 	// Make sure all parts of the destination except the last exists.
-	destinationParent := path.Dir(destination)
-	err = os.MkdirAll(destinationParent, 0o755)
+	root, err := os.OpenRoot(context.Rootdir)
+	if err != nil {
+		return fmt.Errorf("failed to open rootfs: %w", err)
+	}
+	defer root.Close()
+	destinationParent := filepath.Dir(destination)
+	err = debos.MkdirAllInRoot(root, destinationParent, 0o755)
 	if err != nil {
 		return fmt.Errorf("could not create parent destination path for overlay '%s': %w", destination, err)
 	}
 
 	// Copy source into dest
 	log.Printf("Overlaying %s on %s", source, destination)
-	if err := debos.CopyTree(source, destination); err != nil {
+	if err := debos.CopyTreeInRoot(source, root, destination); err != nil {
 		return fmt.Errorf("failed to overlay %s on %s: %w", source, destination, err)
 	}
 
