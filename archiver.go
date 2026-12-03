@@ -65,7 +65,7 @@ type Archive struct {
 // UnpackWithFiles extracts an archive while passing files to the unpacker.
 // The files are inherited as descriptors starting at 3.
 func (arc *Archive) UnpackWithFiles(destination string, files ...*os.File) error {
-	setter, ok := arc.Archiver.(interface{ setFiles([]*os.File) })
+	setter, ok := arc.Archiver.(interface{ setFiles(files []*os.File) })
 	if !ok {
 		return errors.New("archive does not support inherited files")
 	}

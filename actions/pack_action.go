@@ -112,12 +112,12 @@ func (pf *PackAction) Run(context *debos.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to open rootfs: %w", err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	source, err := root.Open(subdir)
 	if err != nil {
 		return fmt.Errorf("failed to open subdir %s: %w", pf.Subdir, err)
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	command = append(command, "-C", "/proc/self/fd/3")
 	command = append(command, ".")

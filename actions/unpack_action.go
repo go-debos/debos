@@ -119,7 +119,7 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to open archive %s: %w", infile, err)
 	}
-	defer input.Close()
+	defer func() { _ = input.Close() }()
 
 	destDir, err := debos.RootRelativePath(context.Rootdir, pf.Destdir)
 	if err != nil {
@@ -129,7 +129,7 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to open rootfs: %w", err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	if err := debos.MkdirAllInRoot(root, destDir, 0o755); err != nil {
 		return fmt.Errorf("could not create destination '%s' inside target rootfs: %w", destDir, err)
 	}
@@ -137,7 +137,7 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 	if err != nil {
 		return fmt.Errorf("could not open destination '%s' inside target rootfs: %w", destDir, err)
 	}
-	defer destination.Close()
+	defer func() { _ = destination.Close() }()
 
 	archive, err = debos.NewArchive("/proc/self/fd/3", archive.Type())
 	if err != nil {

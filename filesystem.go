@@ -190,14 +190,19 @@ func RootRelativePath(prefix, dest string) (string, error) {
 	}
 	base, err := filepath.Abs(prefix)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to get absolute path of %s: %w", prefix, err)
 	}
-	return filepath.Rel(base, destination)
+	relative, err := filepath.Rel(base, destination)
+	if err != nil {
+		return "", fmt.Errorf("failed to get relative path of %s: %w", destination, err)
+	}
+
+	return relative, nil
 }
 
 // CopyTreeInRoot copies sourcetree to a destination relative to root.
 func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
-	return filepath.Walk(sourcetree, func(p string, info os.FileInfo, walkErr error) error {
+	err := filepath.Walk(sourcetree, func(p string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return fmt.Errorf("failed to walk %s: %w", p, walkErr)
 		}
@@ -206,23 +211,26 @@ func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
 			return fmt.Errorf("failed to get relative path for %s: %w", p, err)
 		}
 		target := filepath.Join(desttree, suffix)
+		parent, err := root.Open(filepath.Dir(target))
+		if err != nil {
+			return fmt.Errorf("failed to open parent of %s: %w", target, err)
+		}
+		defer func() { _ = parent.Close() }()
+		pinnedTarget := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", parent.Fd()), filepath.Base(target))
 		if info.IsDir() {
-			if err := root.Mkdir(target, info.Mode()&^os.ModeType); err != nil && !errors.Is(err, os.ErrExist) {
+			if err := os.Mkdir(pinnedTarget, info.Mode()); err != nil && !errors.Is(err, os.ErrExist) {
 				return fmt.Errorf("failed to create directory %s: %w", target, err)
 			}
 			dir, err := root.OpenRoot(target)
 			if err != nil {
 				return fmt.Errorf("failed to open directory %s: %w", target, err)
 			}
-			defer dir.Close()
+			if err := dir.Close(); err != nil {
+				return fmt.Errorf("failed to close directory %s: %w", target, err)
+			}
+
 			return nil
 		}
-		parent, err := root.Open(filepath.Dir(target))
-		if err != nil {
-			return fmt.Errorf("failed to open parent of %s: %w", target, err)
-		}
-		defer parent.Close()
-		pinnedTarget := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", parent.Fd()), filepath.Base(target))
 		switch info.Mode() & os.ModeType {
 		case 0:
 			err = CopyFile(p, pinnedTarget, info.Mode())
@@ -238,8 +246,14 @@ func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
 		if err != nil {
 			return fmt.Errorf("failed to copy %s: %w", p, err)
 		}
+
 		return nil
 	})
+	if err != nil {
+		return fmt.Errorf("failed to copy tree %s to %s: %w", sourcetree, desttree, err)
+	}
+
+	return nil
 }
 
 // MkdirAllInRoot creates a directory and its parents relative to root.
@@ -251,19 +265,20 @@ func MkdirAllInRoot(root *os.Root, name string, mode os.FileMode) error {
 		return nil
 	}
 	if err := MkdirAllInRoot(root, filepath.Dir(name), mode); err != nil {
-		return err
+		return fmt.Errorf("failed to create directory %s: %w", name, err)
 	}
 	if err := root.Mkdir(name, mode); err != nil {
 		if !errors.Is(err, os.ErrExist) {
-			return err
+			return fmt.Errorf("failed to create directory %s: %w", name, err)
 		}
 		info, statErr := root.Stat(name)
 		if statErr != nil {
-			return statErr
+			return fmt.Errorf("failed to stat directory %s: %w", name, statErr)
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("%s is not a directory", name)
 		}
 	}
+
 	return nil
 }

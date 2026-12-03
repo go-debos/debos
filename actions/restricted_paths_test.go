@@ -73,8 +73,13 @@ func TestRootedActionPaths(t *testing.T) {
 	source := filepath.Join(artifacts, "source")
 	require.NoError(t, os.Mkdir(source, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(source, "file"), []byte("overlay"), 0o644))
+	require.NoError(t, os.Mkdir(filepath.Join(source, "sticky"), 0o755))
+	require.NoError(t, os.Chmod(filepath.Join(source, "sticky"), 0o755|os.ModeSticky))
 	overlay := actions.OverlayAction{Source: "source", Destination: "/local"}
 	require.NoError(t, overlay.Run(ctx))
+	sticky, err := os.Stat(filepath.Join(root, "inside", "sticky"))
+	require.NoError(t, err)
+	require.NotZero(t, sticky.Mode()&os.ModeSticky)
 	contents, err = os.ReadFile(filepath.Join(root, "inside", "file"))
 	require.NoError(t, err)
 	require.Equal(t, "overlay", string(contents))

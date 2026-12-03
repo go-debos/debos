@@ -89,7 +89,7 @@ func (overlay *OverlayAction) Run(context *debos.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to open rootfs: %w", err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	destinationParent := filepath.Dir(destination)
 	err = debos.MkdirAllInRoot(root, destinationParent, 0o755)
 	if err != nil {
