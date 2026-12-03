@@ -21,12 +21,12 @@ Use 'auto' to pick via file extension. The 'gz' compression type will be used by
 
 - subdir -- path inside the target rootfs to include in the tarball. The path must
 already exist inside the target rootfs. If this property is omitted, the whole target
-rootfs is included in the tarball.
+rootfs is included in the tarball. Symlinks in this path must be relative and remain
+inside the target rootfs.
 */
 package actions
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -104,26 +104,26 @@ func (pf *PackAction) Run(context *debos.Context) error {
 		command = append(command, tarOpts[pf.Compression])
 	}
 
-	sourceDir := context.Rootdir
-	if len(pf.Subdir) > 0 {
-		var err error
-		sourceDir, err = debos.RestrictedPath(context.Rootdir, pf.Subdir)
-		if err != nil {
-			return fmt.Errorf("invalid subdir %s: %w", pf.Subdir, err)
-		}
-
-		if _, err := os.Stat(sourceDir); errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("subdir '%s' does not exist in rootfs", pf.Subdir)
-		} else if err != nil {
-			return fmt.Errorf("failed to stat %s: %w", sourceDir, err)
-		}
+	subdir, err := debos.RootRelativePath(pf.Subdir)
+	if err != nil {
+		return fmt.Errorf("invalid subdir %s: %w", pf.Subdir, err)
 	}
+	root, err := os.OpenRoot(context.Rootdir)
+	if err != nil {
+		return fmt.Errorf("failed to open rootfs: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	source, err := root.Open(subdir)
+	if err != nil {
+		return fmt.Errorf("failed to open subdir %s: %w", pf.Subdir, err)
+	}
+	defer func() { _ = source.Close() }()
 
-	command = append(command, "-C", sourceDir)
+	command = append(command, "-C", "/proc/self/fd/3")
 	command = append(command, ".")
 
 	log.Printf("Compressing to %s\n", outfile)
-	err := debos.Command{}.Run("packing", command...)
+	err = (debos.Command{ExtraFiles: []*os.File{source}}).Run("packing", command...)
 	if err != nil {
 		return fmt.Errorf("failed to pack %s: %w", outfile, err)
 	}
