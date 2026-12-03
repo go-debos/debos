@@ -72,6 +72,7 @@ func CopyFile(src, dst string, mode os.FileMode) (err error) {
 		if closeErr := tmp.Close(); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("failed to close %s: %w", tmp.Name(), closeErr))
 		}
+
 		return err
 	}
 	if err = tmp.Close(); err != nil {
@@ -95,6 +96,7 @@ func CopySymlink(link, dst string) (err error) {
 	tmp := tmpFile.Name()
 	if err = tmpFile.Close(); err != nil {
 		_ = os.Remove(tmp)
+
 		return fmt.Errorf("failed to close %s: %w", tmp, err)
 	}
 	if err = os.Remove(tmp); err != nil {
