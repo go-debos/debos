@@ -20,6 +20,7 @@ referenced to downloaded file.
 
 One of the mandatory properties may be omitted with limitations mentioned above.
 It is expected to find archive with name pointed in `file` property inside of `origin` in case if both properties are used.
+Symlinks in a nonempty file path must be relative and remain inside the origin directory.
 
 Optional properties:
 
