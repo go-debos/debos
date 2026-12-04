@@ -1,6 +1,8 @@
 package actions_test
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"strings"
 	"testing"
@@ -36,7 +38,7 @@ func TestParse_incorrect_file(t *testing.T) {
 
 	for _, test := range tests {
 		r := actions.Recipe{}
-		err = r.Parse(test.filename, false, false)
+		err = r.Parse(test.filename, false, false, false)
 		assert.EqualError(t, err, test.err)
 	}
 }
@@ -158,6 +160,108 @@ actions:
 	runTest(t, testSector)
 }
 
+// Test unknown properties warn by default and are rejected in strict mode.
+func TestParse_unknown_properties(t *testing.T) {
+	tests := []struct {
+		name      string
+		recipe    string
+		warning   string // expected in the log output, empty for no warning
+		strictErr string
+	}{
+		{
+			"unknown header property",
+			`
+architecture: arm64
+bogus: true
+
+actions:
+  - action: run
+    command: "true"
+`,
+			`unknown field "bogus"`,
+			`unknown field "bogus"`,
+		},
+		{
+			"unknown action property",
+			`
+architecture: arm64
+
+actions:
+  - action: run
+    command: "true"
+    bogus: true
+`,
+			`unknown field "bogus"`,
+			`unknown field "bogus"`,
+		},
+		{
+			"dot-prefixed property is allowed",
+			`
+architecture: arm64
+
+actions:
+  - action: run
+    .cmd: &cmd "true"
+    command: *cmd
+`,
+			"",
+			"",
+		},
+		{
+			"recipe opts in to strict parsing",
+			`
+architecture: arm64
+strict: true
+
+actions:
+  - action: run
+    command: "true"
+    bogus: true
+`,
+			"",
+			`unknown field "bogus"`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, err := os.CreateTemp(t.TempDir(), "recipe")
+			require.NoError(t, err)
+
+			_, err = file.WriteString(test.recipe)
+			require.NoError(t, err)
+			require.NoError(t, file.Close())
+
+			// Without --strict, only warn, unless the recipe asks for strict.
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+			r := actions.Recipe{}
+			err = r.Parse(file.Name(), false, false, false)
+			switch {
+			case test.warning != "":
+				require.NoError(t, err)
+				require.Contains(t, logs.String(), "WARNING: Recipe '"+file.Name()+"' has unknown properties")
+				require.Contains(t, logs.String(), test.warning)
+			case test.strictErr == "":
+				require.NoError(t, err)
+				require.NotContains(t, logs.String(), "WARNING")
+			default:
+				require.ErrorContains(t, err, test.strictErr)
+			}
+
+			r = actions.Recipe{}
+			err = r.Parse(file.Name(), false, false, true)
+			if test.strictErr != "" {
+				require.ErrorContains(t, err, test.strictErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func runTest(t *testing.T, test testRecipe, templateVars ...map[string]string) actions.Recipe {
 	t.Helper()
 
@@ -176,9 +280,9 @@ func runTest(t *testing.T, test testRecipe, templateVars ...map[string]string) a
 
 	r := actions.Recipe{}
 	if len(templateVars) == 0 {
-		err = r.Parse(file.Name(), false, false)
+		err = r.Parse(file.Name(), false, false, false)
 	} else {
-		err = r.Parse(file.Name(), false, false, templateVars[0])
+		err = r.Parse(file.Name(), false, false, false, templateVars[0])
 	}
 
 	if len(test.err) > 0 {
@@ -348,9 +452,9 @@ func runTestWithSubRecipes(t *testing.T, test testSubRecipe, templateVars ...map
 
 	r := actions.Recipe{}
 	if len(templateVars) == 0 {
-		err = r.Parse(file.Name(), false, false)
+		err = r.Parse(file.Name(), false, false, false)
 	} else {
-		err = r.Parse(file.Name(), false, false, templateVars[0])
+		err = r.Parse(file.Name(), false, false, false, templateVars[0])
 	}
 
 	if len(test.parseErr) > 0 {
