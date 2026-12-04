@@ -39,3 +39,19 @@ actions:
   - action: run
     description: Test running a command
     command: echo test
+
+  - action: run
+    description: Test running a long command
+    chroot: false
+    command: |
+      {{- range $i := until 10000 }}
+      echo "test long run action {{ $i }}"
+      {{- end }}
+
+  - action: run
+    description: Test running a long command in chroot
+    chroot: true
+    command: |
+      {{- range $i := until 10000 }}
+      echo "test long run action {{ $i }}"
+      {{- end }}

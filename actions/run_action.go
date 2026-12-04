@@ -47,6 +47,7 @@ import (
 	"log"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/go-debos/debos"
@@ -168,8 +169,35 @@ func setLabelFrom(userlabel string, label string, ellipsise bool) string {
 	return actualLabel
 }
 
-func (run *RunAction) doRun(context debos.Context) error {
+func writeCommandScript(command string, chroot bool, cmd *debos.Command) (string, string, error) {
+	baseDir, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return "", "", fmt.Errorf("failed to resolve temporary directory: %w", err)
+	}
+
+	tmpDir, err := os.MkdirTemp(baseDir, "debos-run-*")
+	if err != nil {
+		return "", "", fmt.Errorf("failed to create temporary directory: %w", err)
+	}
+
+	scriptPath := filepath.Join(tmpDir, "run.sh")
+	if err := os.WriteFile(scriptPath, []byte(command), 0o600); err != nil {
+		_ = os.RemoveAll(tmpDir)
+
+		return "", "", fmt.Errorf("failed to write temporary command script: %w", err)
+	}
+
+	if chroot {
+		cmd.AddBindMount(tmpDir, "/tmp/script")
+		scriptPath = "/tmp/script/run.sh"
+	}
+
+	return tmpDir, scriptPath, nil
+}
+
+func (run *RunAction) doRun(context debos.Context) (err error) {
 	var cmdline []string
+	var logCmd string
 	var label string
 	ellipsise := false
 	var cmd debos.Command
@@ -179,6 +207,17 @@ func (run *RunAction) doRun(context debos.Context) error {
 	} else {
 		cmd = debos.Command{}
 	}
+
+	var tmpDir string
+	defer func() {
+		if tmpDir == "" {
+			return
+		}
+
+		if removeErr := os.RemoveAll(tmpDir); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove %s: %w", tmpDir, removeErr))
+		}
+	}()
 
 	if run.Script != "" {
 		scriptPath, scriptArgs := run.extractScriptArgs(run.Script, context.RecipeDir)
@@ -190,13 +229,24 @@ func (run *RunAction) doRun(context debos.Context) error {
 		}
 
 		script := append([]string{scriptPath}, scriptArgs...)
-		cmdline = []string{strings.Join(script, " ")}
+		logCmd = strings.Join(script, " ")
+		cmdline = []string{"sh", "-e", "-u", "-c", logCmd}
 		label = path.Base(scriptPath)
 		if len(scriptArgs) > 0 {
 			label += " " + strings.Join(scriptArgs, " ")
 		}
 	} else {
-		cmdline = []string{run.Command}
+		// Write command to a temporary file to avoid hitting Linux MAX_ARG_STRLEN
+		// (32 pages) when passing large templated commands via sh -c.
+		var scriptPath string
+		var writeErr error
+		tmpDir, scriptPath, writeErr = writeCommandScript(run.Command, run.Chroot, &cmd)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		logCmd = run.Command
+		cmdline = []string{"sh", "-e", "-u", scriptPath}
 
 		// Remove leading and trailing spaces and — importantly — newlines
 		// before splitting, so that single-line scripts split into an array
@@ -212,11 +262,8 @@ func (run *RunAction) doRun(context debos.Context) error {
 	label = setLabelFrom(run.Label, label, ellipsise)
 
 	if context.Verbose {
-		log.Printf("Running command \"%s\"", cmdline)
+		log.Printf("Running command \"%s\"", logCmd)
 	}
-
-	// Command/script with options passed as single string
-	cmdline = append([]string{"sh", "-e", "-u", "-c"}, cmdline...)
 
 	if !run.Chroot {
 		cmd.AddEnvKey("RECIPEDIR", context.RecipeDir)
