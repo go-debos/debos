@@ -196,12 +196,33 @@ fakemachine.
 
 ### Install
 
+To install the latest release:
+
 ```bash
-export GOPATH=/opt/src/gocode # or whatever suits your needs
-
 go install -v github.com/go-debos/debos/cmd/debos@latest
+```
 
-/opt/src/gocode/bin/debos --help
+To install from a git checkout instead:
+
+```bash
+git clone https://github.com/go-debos/debos.git
+cd debos
+go install -v ./cmd/debos
+```
+
+`go install` places the `debos` binary in `$(go env GOPATH)/bin`
+(`~/go/bin` by default); add that directory to your `PATH` or run it
+directly:
+
+```bash
+$(go env GOPATH)/bin/debos --help
+```
+
+When working on debos itself, it can also be run straight from the
+checkout without installing it:
+
+```bash
+go run ./cmd/debos <recipe.yaml>
 ```
 
 To use the KVM fakemachine backend, your user needs read-write access
