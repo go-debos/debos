@@ -87,9 +87,41 @@ An official debos container is available:
 docker pull ghcr.io/go-debos/debos:latest
 ```
 
-Debos needs virtualization to be enabled on the host and shared with the container.
+### KVM access
 
-Check that `kvm` is enabled and writable by the user running the docker container by running `ls /dev/kvm`
+debos needs virtualisation to be enabled on the host and `/dev/kvm` to
+be shared with the container. Check that the device exists and that its
+owning group (usually `kvm`) has read-write access:
+
+```
+ls -l /dev/kvm
+```
+
+The `docker run` command below uses `--user $(id -u)`, which runs debos
+as your user ID but without any supplementary groups, so membership of
+the `kvm` group on the host does not apply inside the container. Unless
+your login provider grants access to `/dev/kvm` some other way (e.g. a
+systemd-logind ACL on desktop sessions), add the group owning
+`/dev/kvm` to the container by adding
+`--group-add "$(stat -c '%g' /dev/kvm)"` to your `docker run` command
+before `ghcr.io/go-debos/debos:latest`. Only do this if `/dev/kvm` is
+owned by a dedicated group such as `kvm`: adding a broader group (e.g.
+`root`) to the container is unsafe. See
+[Docker run reference -- Additional Groups](https://docs.docker.com/engine/reference/run/#additional-groups)
+for more information.
+
+With rootless podman, `--user $(id -u)` maps to an unprivileged
+subordinate user ID which cannot open `/dev/kvm`, and `--group-add`
+with a numeric group ID does not help either. Replace
+`--user $(id -u)` with `--userns keep-id --group-add keep-groups`,
+which runs debos as your own user and keeps your host user's
+supplementary groups. Unless a systemd-logind ACL grants you access,
+your user must then be a member of the `kvm` group on the host; add it
+and log in again for the change to take effect:
+
+```
+sudo usermod -aG kvm $USER
+```
 
 ### Container usage
 
@@ -100,18 +132,6 @@ To build `recipe.yaml`:
 cd <PATH_TO_RECIPE_DIR>
 docker run --rm -it --device /dev/kvm --user $(id -u) --workdir /recipes --mount "type=bind,source=$(pwd),destination=/recipes" --security-opt label=disable ghcr.io/go-debos/debos:latest <RECIPE.yaml>
 ```
-
-If debos fails to run the KVM fakemachine backend and the `/dev/kvm`
-device exists on your host, you may need to add the owning group of the
-device as a supplementary group of the container. This will work if
-`ls -l /dev/kvm` indicates that the owning group has read-write access
-to the device. Adding the supplementary group may be unsafe depending on
-the owning group of `/dev/kvm`, but it could be required depending on
-your login provider. To add the group, add
-`--group-add "$(stat -c '%g' /dev/kvm)"` to your `docker run` command
-before `ghcr.io/go-debos/debos:latest`. See
-[Docker run reference -- Additional Groups](https://docs.docker.com/engine/reference/run/#additional-groups)
-for more information.
 
 ### Container build
 
@@ -182,6 +202,14 @@ export GOPATH=/opt/src/gocode # or whatever suits your needs
 go install -v github.com/go-debos/debos/cmd/debos@latest
 
 /opt/src/gocode/bin/debos --help
+```
+
+To use the KVM fakemachine backend, your user needs read-write access
+to `/dev/kvm`. On Debian and Arch Linux, add your user to the `kvm`
+group and log in again for the change to take effect:
+
+```bash
+sudo usermod -aG kvm $USER
 ```
 
 ## Simple example
