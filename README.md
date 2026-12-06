@@ -142,22 +142,37 @@ jobs:
 
 ### Dependencies
 
-Debian:
+#### Debian
 
 ```bash
-sudo apt install golang git libglib2.0-dev libostree-dev qemu-system-x86 \
-     qemu-user-static debootstrap systemd-container
+sudo apt install --no-install-recommends golang gcc libc6-dev git \
+     ca-certificates libglib2.0-dev libostree-dev qemu-system-x86 \
+     ipxe-qemu qemu-user qemu-user-binfmt debootstrap systemd-container \
+     busybox
 ```
 
-Arch Linux:
+On arm64 hosts, install `qemu-system-arm` instead of `qemu-system-x86`.
+
+#### Arch Linux
 
 ```bash
-# pipewire-jack is used to satisfy the jack dependency required by qemu-full,
-# alternatively jack2 can be used instead.
 sudo pacman -S --needed base-devel pkgconf go git glib2 ostree \
-     gobject-introspection debootstrap qemu-full qemu-user-static \
-     systemd pipewire-jack
+     gobject-introspection qemu-system-x86 qemu-user-static \
+     qemu-user-static-binfmt systemd busybox
 ```
+
+On arm64 hosts, install `qemu-system-aarch64` instead of
+`qemu-system-x86`.
+
+To build Debian-based images with the `debootstrap` action, also
+install:
+
+```bash
+sudo pacman -S --needed debootstrap debian-archive-keyring dpkg
+```
+
+debootstrap needs `dpkg` to detect the host architecture inside
+fakemachine.
 
 ### Install
 
