@@ -62,7 +62,7 @@ Some of the actions provided by debos to customise and produce images are:
 * `unpack`: unpack files from archive in the filesystem
 
 A full syntax description of all the debos actions can be found in the
-[debos actions documentation](https://godoc.org/github.com/go-debos/debos/actions).
+[debos actions documentation](https://pkg.go.dev/github.com/go-debos/debos/actions).
 
 ## Get in touch!
 
@@ -73,7 +73,7 @@ to chat about usage or development of debos.
 [GitHub Issue](https://github.com/go-debos/debos/issues).
 
 ❓ Please use the [GitHub Discussion forum](https://github.com/go-debos/debos/discussions)
-to ask questions about how to use Debos or to discuss best ways of creating
+to ask questions about how to use debos or to discuss best ways of creating
 recipes.
 
 ## Contributing
@@ -303,7 +303,7 @@ debos example.yaml
 ```
 
 The final tarball will be named `debian.tgz`. If you would like to modify
-the fileame, you can provide a different name for the variable image
+the filename, you can provide a different name for the variable image
 like this:
 
 ```bash
