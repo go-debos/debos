@@ -212,6 +212,32 @@ group and log in again for the change to take effect:
 sudo usermod -aG kvm $USER
 ```
 
+### Fakemachine kernel
+
+Unless `--disable-fakemachine` is used, debos runs the build inside a
+virtual machine created by
+[fakemachine](https://github.com/go-debos/fakemachine). Fakemachine
+boots a kernel and its modules taken from the host, so a kernel must be
+installed on the host. It uses the running kernel if its modules are
+installed in `/lib/modules/$(uname -r)`, and otherwise the newest
+kernel found in `/lib/modules` (as is typically the case inside a
+container). The kernel image is read from
+`/lib/modules/<release>/vmlinuz` or `/boot/vmlinuz-<release>`, so on
+a host without a kernel (e.g. a container) install one first, such as
+`linux-image-amd64` on Debian or `linux` on Arch Linux.
+
+On Ubuntu, kernel images in `/boot` are only readable by root, so
+fakemachine fails when debos is run as a normal user; see
+[fakemachine#12](https://github.com/go-debos/fakemachine/issues/12) and
+[LP: #759725](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/759725).
+Support for booting a kernel from a user-specified path, which would
+allow using a readable copy of the kernel, is being worked on in
+[fakemachine#353](https://github.com/go-debos/fakemachine/pull/353).
+Until then, either use the [container image](#installation-docker-container)
+or make the kernel image readable, e.g.
+`sudo chmod 0644 /boot/vmlinuz-$(uname -r)`; this needs repeating
+after each kernel update.
+
 ## Simple example
 
 The following example will create an arm64 image, install several
