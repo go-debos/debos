@@ -72,10 +72,6 @@ to chat about usage or development of debos.
 🪲 To report a bug, issue or feature request, create a new
 [GitHub Issue](https://github.com/go-debos/debos/issues).
 
-❓ Please use the [GitHub Discussion forum](https://github.com/go-debos/debos/discussions)
-to ask questions about how to use debos or to discuss best ways of creating
-recipes.
-
 ## Contributing
 
 To contribute to debos, see the dedicated [contributing documentation](https://github.com/go-debos/debos/blob/main/CONTRIBUTING.md).
