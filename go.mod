@@ -6,7 +6,7 @@ require (
 	al.essio.dev/pkg/shellescape v1.6.1
 	github.com/docker/go-units v0.5.0
 	github.com/freddierice/go-losetup/v2 v2.0.1
-	github.com/go-debos/fakemachine v0.0.13
+	github.com/go-debos/fakemachine v0.0.14-0.20261204212520-488ceec85887
 	github.com/go-task/slim-sprig/v3 v3.0.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
@@ -19,7 +19,7 @@ require (
 	github.com/14rcole/gopopulate v0.0.0-20180821133914-b175b219e774 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/surma/gocpio v1.1.0 // indirect
-	github.com/ulikunitz/xz v0.5.17 // indirect
+	github.com/ulikunitz/xz v0.5.18 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.41.0 // indirect
 )
