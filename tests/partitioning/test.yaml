@@ -1,6 +1,13 @@
 architecture: amd64
 
 actions:
+  - action: run
+    description: Create fstab with dummy data
+    chroot: false
+    command: |
+      mkdir -p ${ROOTDIR}/etc
+      seq -f 'DUMMY %0.0f' 1000 >> ${ROOTDIR}/etc/fstab
+
   - action: image-partition
     description: Partition the image
     imagename: test.img
@@ -58,6 +65,8 @@ actions:
         end: 8G
         partuuid: F9272482-3F7E-44E3-8D99-C24023EB3317
 
+  - action: filesystem-deploy
+
   - action: run
     chroot: false
     command: >
@@ -80,3 +89,24 @@ actions:
       btrfs filesystem df "$IMAGEMNTDIR/data0" | grep -x "Data, DUP: .*"
       btrfs inspect-internal dump-super "$(findmnt -n -o SOURCE "$IMAGEMNTDIR/data0")" | grep -E "^nodesize[[:space:]]+32768$"
       tune2fs -l "$(findmnt -n -o SOURCE "$IMAGEMNTDIR/data1")" | grep -x "Reserved block count: *0"
+
+  - action: run
+    description: Ensure fstab has no leftover dummy data
+    chroot: false
+    command: |
+      exit_code=0
+      grep DUMMY ${ROOTDIR}/etc/fstab || exit_code=$?
+      case $exit_code in
+        0)
+          echo "Dummy data found!"
+          exit 1
+          ;;
+        1)
+          # As expected
+          exit 0
+          ;;
+        *)
+          echo "Unknown grep failure"
+          exit 2
+          ;;
+      esac
