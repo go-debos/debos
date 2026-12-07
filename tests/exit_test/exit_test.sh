@@ -38,6 +38,23 @@ function expect_failure {
     run_cmd $CMD && test_failed "${CMD} succeeded, failure expected." || test_passed
 }
 
+# Check that the unknown properties warning is printed exactly once, even
+# though the recipe is parsed on the host and again inside fakemachine.
+function expect_warning_once {
+    local CMD="$@"
+    local OUT
+    echo
+    echo "Running ${CMD}"
+    OUT=$($CMD 2>&1)
+    echo "${OUT}"
+    local COUNT=$(grep -c "has unknown properties" <<<"${OUT}")
+    if [[ $COUNT -eq 1 ]]; then
+        test_passed
+    else
+        test_failed "${CMD} printed the unknown properties warning ${COUNT} times, expected once"
+    fi
+}
+
 function rename_command {
     newname="$1"
     shift
@@ -82,6 +99,12 @@ expect_failure debos run-no-exec.yaml
 expect_success debos run.yaml
 expect_failure debos partition-bad-gpt.yaml
 expect_failure rename_command NOT_DEBOS debos good.yaml
+expect_success debos unknown-property.yaml
+expect_warning_once debos unknown-property.yaml
+expect_failure debos --strict unknown-property.yaml
+expect_failure debos unknown-property-strict.yaml
+expect_success debos unknown-property-recipe.yaml
+expect_failure debos --strict unknown-property-recipe.yaml
 
 expect_failure $SUDO debos missing-file.yaml --disable-fakemachine
 expect_failure $SUDO debos garbled.yaml --disable-fakemachine
@@ -96,6 +119,10 @@ expect_failure $SUDO debos overlay-no-source.yaml --disable-fakemachine
 expect_success $SUDO debos overlay-create-destination.yaml --disable-fakemachine
 expect_success $SUDO debos template-uuid5.yaml --disable-fakemachine
 expect_failure $SUDO debos template-uuid5-bad-namespace.yaml --disable-fakemachine
+expect_success $SUDO debos unknown-property.yaml --disable-fakemachine
+expect_failure $SUDO debos --strict unknown-property.yaml --disable-fakemachine
+expect_success $SUDO debos unknown-property-recipe.yaml --disable-fakemachine
+expect_failure $SUDO debos --strict unknown-property-recipe.yaml --disable-fakemachine
 
 echo
 if [[ $FAILURES -ne 0 ]]; then
