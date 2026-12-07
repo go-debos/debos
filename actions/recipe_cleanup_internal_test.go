@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/go-debos/debos"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,7 +66,7 @@ func TestRecipeAction_Cleanup_noop(t *testing.T) {
 	recipe := &RecipeAction{context: *ctx}
 	err := recipe.Cleanup(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, debos.Success, ctx.State)
+	require.Equal(t, debos.Success, ctx.State)
 }
 
 // TestRecipeAction_Cleanup_calls_run_actions verifies Cleanup is called for every action that ran.
@@ -80,8 +79,8 @@ func TestRecipeAction_Cleanup_calls_run_actions(t *testing.T) {
 	}
 	err := recipe.Cleanup(ctx)
 	require.NoError(t, err)
-	assert.True(t, mock1.cleanupCalled)
-	assert.True(t, mock2.cleanupCalled)
+	require.True(t, mock1.cleanupCalled)
+	require.True(t, mock2.cleanupCalled)
 }
 
 // TestRecipeAction_Cleanup_all_run_on_error verifies all cleanups are attempted and errors returned even when one fails.
@@ -96,10 +95,10 @@ func TestRecipeAction_Cleanup_all_run_on_error(t *testing.T) {
 	}
 	err := recipe.Cleanup(ctx)
 	require.ErrorIs(t, err, cleanupErr)
-	assert.True(t, mock1.cleanupCalled)
-	assert.True(t, mock2.cleanupCalled)
+	require.True(t, mock1.cleanupCalled)
+	require.True(t, mock2.cleanupCalled)
 	// the error is reported by the caller, not the recipe action
-	assert.Equal(t, debos.Success, ctx.State)
+	require.Equal(t, debos.Success, ctx.State)
 }
 
 // TestRecipeAction_PostMachineCleanup_noop verifies PostMachineCleanup does nothing when Pre* was never called.
@@ -108,7 +107,7 @@ func TestRecipeAction_PostMachineCleanup_noop(t *testing.T) {
 	recipe := &RecipeAction{context: *ctx}
 	err := recipe.PostMachineCleanup(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, debos.Success, ctx.State)
+	require.Equal(t, debos.Success, ctx.State)
 }
 
 // TestRecipeAction_PostMachineCleanup_calls_pre_actions verifies PostMachineCleanup is called for every action whose Pre* ran.
@@ -121,8 +120,8 @@ func TestRecipeAction_PostMachineCleanup_calls_pre_actions(t *testing.T) {
 	}
 	err := recipe.PostMachineCleanup(ctx)
 	require.NoError(t, err)
-	assert.True(t, mock1.postMachineCleanupCalled)
-	assert.True(t, mock2.postMachineCleanupCalled)
+	require.True(t, mock1.postMachineCleanupCalled)
+	require.True(t, mock2.postMachineCleanupCalled)
 }
 
 // TestRecipeAction_PostMachineCleanup_all_run_on_error verifies all PostMachineCleanups run and errors returned even when one fails.
@@ -137,10 +136,10 @@ func TestRecipeAction_PostMachineCleanup_all_run_on_error(t *testing.T) {
 	}
 	err := recipe.PostMachineCleanup(ctx)
 	require.ErrorIs(t, err, cleanupErr)
-	assert.True(t, mock1.postMachineCleanupCalled)
-	assert.True(t, mock2.postMachineCleanupCalled)
+	require.True(t, mock1.postMachineCleanupCalled)
+	require.True(t, mock2.postMachineCleanupCalled)
 	// the error is reported by the caller, not the recipe action
-	assert.Equal(t, debos.Success, ctx.State)
+	require.Equal(t, debos.Success, ctx.State)
 }
 
 // TestRecipeAction_Run_cleanup_attempted verifies Cleanup runs in reverse order for every action whose Run was attempted, including the one that failed.
@@ -159,8 +158,8 @@ func TestRecipeAction_Run_cleanup_attempted(t *testing.T) {
 
 	err = recipe.Cleanup(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"b", "a"}, order)
-	assert.False(t, mock3.cleanupCalled)
+	require.Equal(t, []string{"b", "a"}, order)
+	require.False(t, mock3.cleanupCalled)
 }
 
 // TestRecipeAction_PreNoMachine_cleanup_attempted verifies PostMachineCleanup runs in reverse order for every action whose PreNoMachine was attempted, including the one that failed.
@@ -179,6 +178,6 @@ func TestRecipeAction_PreNoMachine_cleanup_attempted(t *testing.T) {
 
 	err = recipe.PostMachineCleanup(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"b", "a"}, order)
-	assert.False(t, mock3.postMachineCleanupCalled)
+	require.Equal(t, []string{"b", "a"}, order)
+	require.False(t, mock3.postMachineCleanupCalled)
 }
