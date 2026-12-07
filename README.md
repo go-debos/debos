@@ -62,7 +62,7 @@ Some of the actions provided by debos to customise and produce images are:
 * `unpack`: unpack files from archive in the filesystem
 
 A full syntax description of all the debos actions can be found in the
-[debos actions documentation](https://godoc.org/github.com/go-debos/debos/actions).
+[debos actions documentation](https://pkg.go.dev/github.com/go-debos/debos/actions).
 
 ## Get in touch!
 
@@ -71,10 +71,6 @@ to chat about usage or development of debos.
 
 🪲 To report a bug, issue or feature request, create a new
 [GitHub Issue](https://github.com/go-debos/debos/issues).
-
-❓ Please use the [GitHub Discussion forum](https://github.com/go-debos/debos/discussions)
-to ask questions about how to use Debos or to discuss best ways of creating
-recipes.
 
 ## Contributing
 
@@ -87,9 +83,41 @@ An official debos container is available:
 docker pull ghcr.io/go-debos/debos:latest
 ```
 
-Debos needs virtualization to be enabled on the host and shared with the container.
+### KVM access
 
-Check that `kvm` is enabled and writable by the user running the docker container by running `ls /dev/kvm`
+debos needs virtualisation to be enabled on the host and `/dev/kvm` to
+be shared with the container. Check that the device exists and that its
+owning group (usually `kvm`) has read-write access:
+
+```
+ls -l /dev/kvm
+```
+
+The `docker run` command below uses `--user $(id -u)`, which runs debos
+as your user ID but without any supplementary groups, so membership of
+the `kvm` group on the host does not apply inside the container. Unless
+your login provider grants access to `/dev/kvm` some other way (e.g. a
+systemd-logind ACL on desktop sessions), add the group owning
+`/dev/kvm` to the container by adding
+`--group-add "$(stat -c '%g' /dev/kvm)"` to your `docker run` command
+before `ghcr.io/go-debos/debos:latest`. Only do this if `/dev/kvm` is
+owned by a dedicated group such as `kvm`: adding a broader group (e.g.
+`root`) to the container is unsafe. See
+[Docker run reference -- Additional Groups](https://docs.docker.com/engine/reference/run/#additional-groups)
+for more information.
+
+With rootless podman, `--user $(id -u)` maps to an unprivileged
+subordinate user ID which cannot open `/dev/kvm`, and `--group-add`
+with a numeric group ID does not help either. Replace
+`--user $(id -u)` with `--userns keep-id --group-add keep-groups`,
+which runs debos as your own user and keeps your host user's
+supplementary groups. Unless a systemd-logind ACL grants you access,
+your user must then be a member of the `kvm` group on the host; add it
+and log in again for the change to take effect:
+
+```
+sudo usermod -aG kvm $USER
+```
 
 ### Container usage
 
@@ -100,18 +128,6 @@ To build `recipe.yaml`:
 cd <PATH_TO_RECIPE_DIR>
 docker run --rm -it --device /dev/kvm --user $(id -u) --workdir /recipes --mount "type=bind,source=$(pwd),destination=/recipes" --security-opt label=disable ghcr.io/go-debos/debos:latest <RECIPE.yaml>
 ```
-
-If debos fails to run the KVM fakemachine backend and the `/dev/kvm`
-device exists on your host, you may need to add the owning group of the
-device as a supplementary group of the container. This will work if
-`ls -l /dev/kvm` indicates that the owning group has read-write access
-to the device. Adding the supplementary group may be unsafe depending on
-the owning group of `/dev/kvm`, but it could be required depending on
-your login provider. To add the group, add
-`--group-add "$(stat -c '%g' /dev/kvm)"` to your `docker run` command
-before `ghcr.io/go-debos/debos:latest`. See
-[Docker run reference -- Additional Groups](https://docs.docker.com/engine/reference/run/#additional-groups)
-for more information.
 
 ### Container build
 
@@ -142,32 +158,102 @@ jobs:
 
 ### Dependencies
 
-Debian:
+#### Debian
 
 ```bash
-sudo apt install golang git libglib2.0-dev libostree-dev qemu-system-x86 \
-     qemu-user-static debootstrap systemd-container
+sudo apt install --no-install-recommends golang gcc libc6-dev git \
+     ca-certificates libglib2.0-dev libostree-dev qemu-system-x86 \
+     ipxe-qemu qemu-user qemu-user-binfmt debootstrap systemd-container \
+     busybox
 ```
 
-Arch Linux:
+On arm64 hosts, install `qemu-system-arm` instead of `qemu-system-x86`.
+
+#### Arch Linux
 
 ```bash
-# pipewire-jack is used to satisfy the jack dependency required by qemu-full,
-# alternatively jack2 can be used instead.
 sudo pacman -S --needed base-devel pkgconf go git glib2 ostree \
-     gobject-introspection debootstrap qemu-full qemu-user-static \
-     systemd pipewire-jack
+     gobject-introspection qemu-system-x86 qemu-user-static \
+     qemu-user-static-binfmt systemd busybox
 ```
+
+On arm64 hosts, install `qemu-system-aarch64` instead of
+`qemu-system-x86`.
+
+To build Debian-based images with the `debootstrap` action, also
+install:
+
+```bash
+sudo pacman -S --needed debootstrap debian-archive-keyring dpkg
+```
+
+debootstrap needs `dpkg` to detect the host architecture inside
+fakemachine.
 
 ### Install
 
+To install the latest release:
+
 ```bash
-export GOPATH=/opt/src/gocode # or whatever suits your needs
-
 go install -v github.com/go-debos/debos/cmd/debos@latest
-
-/opt/src/gocode/bin/debos --help
 ```
+
+To install from a git checkout instead:
+
+```bash
+git clone https://github.com/go-debos/debos.git
+cd debos
+go install -v ./cmd/debos
+```
+
+`go install` places the `debos` binary in `$(go env GOPATH)/bin`
+(`~/go/bin` by default); add that directory to your `PATH` or run it
+directly:
+
+```bash
+$(go env GOPATH)/bin/debos --help
+```
+
+When working on debos itself, it can also be run straight from the
+checkout without installing it:
+
+```bash
+go run ./cmd/debos <recipe.yaml>
+```
+
+To use the KVM fakemachine backend, your user needs read-write access
+to `/dev/kvm`. On Debian and Arch Linux, add your user to the `kvm`
+group and log in again for the change to take effect:
+
+```bash
+sudo usermod -aG kvm $USER
+```
+
+### Fakemachine kernel
+
+Unless `--disable-fakemachine` is used, debos runs the build inside a
+virtual machine created by
+[fakemachine](https://github.com/go-debos/fakemachine). Fakemachine
+boots a kernel and its modules taken from the host, so a kernel must be
+installed on the host. It uses the running kernel if its modules are
+installed in `/lib/modules/$(uname -r)`, and otherwise the newest
+kernel found in `/lib/modules` (as is typically the case inside a
+container). The kernel image is read from
+`/lib/modules/<release>/vmlinuz` or `/boot/vmlinuz-<release>`, so on
+a host without a kernel (e.g. a container) install one first, such as
+`linux-image-amd64` on Debian or `linux` on Arch Linux.
+
+On Ubuntu, kernel images in `/boot` are only readable by root, so
+fakemachine fails when debos is run as a normal user; see
+[fakemachine#12](https://github.com/go-debos/fakemachine/issues/12) and
+[LP: #759725](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/759725).
+Support for booting a kernel from a user-specified path, which would
+allow using a readable copy of the kernel, is being worked on in
+[fakemachine#353](https://github.com/go-debos/fakemachine/pull/353).
+Until then, either use the [container image](#installation-docker-container)
+or make the kernel image readable, e.g.
+`sudo chmod 0644 /boot/vmlinuz-$(uname -r)`; this needs repeating
+after each kernel update.
 
 ## Simple example
 
@@ -213,7 +299,7 @@ debos example.yaml
 ```
 
 The final tarball will be named `debian.tgz`. If you would like to modify
-the fileame, you can provide a different name for the variable image
+the filename, you can provide a different name for the variable image
 like this:
 
 ```bash
