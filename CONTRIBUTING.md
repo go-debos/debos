@@ -57,7 +57,8 @@ Please create a [GitHub Issue](https://github.com/go-debos/debos/issues) and inc
 
 Prerequisites:
 
-- A recent Go toolchain (matching the `go` version in `go.mod`)
+- A recent Go toolchain (matching the `go` version in `go.mod`; see the
+  [Go version and dependency policy](doc/go-dependency-policy.md))
 - A POSIX shell and basic build tools
 - Docker (for running the linter and recipe tests)
 - Optional but recommended: access to `/dev/kvm` on your host
