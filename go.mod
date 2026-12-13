@@ -1,6 +1,6 @@
 module github.com/go-debos/debos
 
-go 1.24.0
+go 1.25
 
 require (
 	al.essio.dev/pkg/shellescape v1.6.1
@@ -17,7 +17,7 @@ require (
 
 require (
 	github.com/14rcole/gopopulate v0.0.0-20180821133914-b175b219e774 // indirect
-	github.com/klauspost/compress v1.19.2 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/surma/gocpio v1.1.0 // indirect
 	github.com/ulikunitz/xz v0.5.17 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
