@@ -3,6 +3,7 @@
 {{- $suite := or .suite "trixie"}}
 {{- $tool := or .tool "debootstrap" }}
 architecture: {{$architecture}}
+strict: true
 
 actions:
   - action: {{ $tool }}

@@ -1,3 +1,4 @@
+---
 {{ $architecture := or .architecture "amd64" }}
 {{ $suite := or .suite "trixie" }}
 
@@ -10,6 +11,7 @@
 {{ $package_version := or .package_version "2.10-1" }}
 
 architecture: {{ $architecture }}
+strict: true
 
 actions:
   - action: mmdebstrap
