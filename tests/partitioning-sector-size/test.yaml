@@ -1,6 +1,9 @@
+---
 {{ $sectorsize := or .sectorsize 512 }}
 architecture: amd64
 sectorsize: {{ $sectorsize }}
+strict: true
+
 actions:
   - action: image-partition
     description: Create a {{ $sectorsize }} sector size image

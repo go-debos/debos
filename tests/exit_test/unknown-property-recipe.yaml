@@ -1,3 +1,4 @@
+---
 architecture: amd64
 
 # This test ensures that the YAML parsing warns when an unknown property is

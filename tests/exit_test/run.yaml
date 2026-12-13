@@ -1,7 +1,9 @@
+---
 {{ $architecture := or .architecture "amd64" }}
 {{ $suite := or .suite "trixie" }}
 
 architecture: {{ $architecture }}
+strict: true
 
 actions:
   - action: mmdebstrap

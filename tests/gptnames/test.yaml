@@ -1,6 +1,7 @@
+---
 {{- $architecture := or .architecture "amd64"}}
-
 architecture: {{ $architecture }}
+strict: true
 
 actions:
   - action: image-partition

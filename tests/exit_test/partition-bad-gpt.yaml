@@ -1,4 +1,6 @@
+---
 architecture: amd64
+strict: true
 
 actions:
   - action: image-partition

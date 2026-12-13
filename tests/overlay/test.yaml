@@ -1,4 +1,6 @@
+---
 architecture: amd64
+strict: true
 
 actions:
   # Test: overlay from recipe directory using default origin
