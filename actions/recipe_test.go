@@ -194,6 +194,76 @@ actions:
 			`unknown field "bogus"`,
 		},
 		{
+			"unknown partition property",
+			`
+architecture: arm64
+
+actions:
+  - action: image-partition
+    imagename: test.img
+    imagesize: 64MB
+    partitiontype: gpt
+    partitions:
+      - name: root
+        fs: ext4
+        start: 1MB
+        end: 100%
+        bogus: true
+    mountpoints:
+      - mountpoint: /
+        partition: root
+`,
+			`unknown field "bogus"`,
+			`unknown field "bogus"`,
+		},
+		{
+			"unknown mountpoint property",
+			`
+architecture: arm64
+
+actions:
+  - action: image-partition
+    imagename: test.img
+    imagesize: 64MB
+    partitiontype: gpt
+    partitions:
+      - name: root
+        fs: ext4
+        start: 1MB
+        end: 100%
+    mountpoints:
+      - mountpoint: /
+        partition: root
+        bogus: true
+`,
+			`unknown field "bogus"`,
+			`unknown field "bogus"`,
+		},
+		{
+			"dot-prefixed nested properties are allowed",
+			`
+architecture: arm64
+
+actions:
+  - action: image-partition
+    imagename: test.img
+    imagesize: 64MB
+    partitiontype: gpt
+    partitions:
+      - .name: &root root
+        name: *root
+        fs: ext4
+        start: 1MB
+        end: 100%
+    mountpoints:
+      - .path: &rootpath /
+        mountpoint: *rootpath
+        partition: *root
+`,
+			"",
+			"",
+		},
+		{
 			"dot-prefixed property is allowed",
 			`
 architecture: arm64
