@@ -1,0 +1,11 @@
+architecture: amd64
+
+# This test ensures that a recipe can opt in to strict parsing with the
+# top-level strict property, so an unknown property is an error without
+# passing --strict.
+strict: true
+
+actions:
+  - action: run
+    command: "true"
+    unknown-property: value
