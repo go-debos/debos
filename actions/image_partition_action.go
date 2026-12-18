@@ -62,6 +62,7 @@ a 32 bits hexadecimal number (e.g. '1234ABCD' without any dash separator).
 		   parttype: string
 		   partuuid: string
 		   partattrs: list of partition attribute bits to set
+		   mountidentifier: how the partition is identified in `/etc/fstab` and kernel `root=`
 
 Mandatory properties:
 
@@ -146,6 +147,17 @@ A version 5 UUID can be easily generated using the uuid5 template function
 any string, to generate reproducible UUID value pass a fixed value of namespace
 and data.
 
+- mountidentifier -- how to identify this partition in `/etc/fstab` and the kernel
+`root=` argument. Valid values: `uuid` (default, uses the filesystem UUID),
+`partuuid` (uses the partition UUID), `label` (uses fslabel) and `partlabel`
+(uses partlabel, GPT only). If `fsuuid` or `partuuid` are not explicitly set, the
+value generated when creating the image is used. If `fslabel` or `partlabel` are
+not explicitly set, the partition name is used. The identifier is read back
+from the partition, so it matches what udev reports even when e.g.
+`mkfsoptions` sets a different label or a long `partlabel` is truncated.
+Labels used as identifiers must not contain whitespace, quotes or
+backslashes.
+
 - extendedoptions -- list of additional filesystem extended options which need
 to be enabled for the partition.
 
@@ -221,6 +233,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/docker/go-units"
 	"github.com/freddierice/go-losetup/v2"
@@ -371,6 +384,7 @@ type Partition struct {
 	MkfsOptions     []string
 	Fsck            bool `yaml:"fsck"`
 	FSUUID          string
+	MountIdentifier string `yaml:"mountidentifier"`
 }
 
 // Mountpoint describes where a partition of the image is mounted by the
@@ -440,6 +454,104 @@ func (p *Partition) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
+// readPartitionTag returns the value of the blkid tag for the device at path.
+func readPartitionTag(path, tag string) (string, error) {
+	//nolint:gosec // blkid probe of a partition debos created; no shell is invoked.
+	value, err := exec.Command("blkid", "-o", "value", "-s", tag, "-p", "-c", "none", path).Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to get %s of %s: %w", tag, path, err)
+	}
+
+	return strings.TrimSuffix(string(value), "\n"), nil
+}
+
+// checkIdentifierLabel checks that label can identify a partition in
+// /etc/fstab and the kernel root= argument. Both are whitespace separated,
+// fstab decodes backslash escapes, and quotes are stripped by blkid and
+// interpreted by the kernel command line parser.
+func checkIdentifierLabel(label string) error {
+	if label == "" {
+		return errors.New("label is empty")
+	}
+
+	if strings.ContainsFunc(label, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`"'\`, r)
+	}) {
+		return fmt.Errorf("label '%s' must not contain whitespace, quotes or backslashes", label)
+	}
+
+	return nil
+}
+
+// checkMountIdentifierLabel checks the label used to identify partition p, if
+// its mountidentifier is a label.
+func (p *Partition) checkMountIdentifierLabel() error {
+	var label string
+	switch p.MountIdentifier {
+	case "label":
+		label = p.FSLabel
+	case "partlabel":
+		label = p.PartLabel
+		if label == "" {
+			label = p.Name
+		}
+	default:
+		return nil
+	}
+
+	if err := checkIdentifierLabel(label); err != nil {
+		return fmt.Errorf("partition '%s' used with mountidentifier '%s': %w", p.Name, p.MountIdentifier, err)
+	}
+
+	return nil
+}
+
+// partitionIdentifier returns how partition p is referenced in /etc/fstab and
+// the kernel root= argument, according to its mountidentifier property.
+func (i *ImagePartitionAction) partitionIdentifier(p *Partition, context *debos.Context) (string, error) {
+	switch p.MountIdentifier {
+	case "partuuid":
+		// Read back from the device to use the canonical form
+		dev, err := i.getPartitionDevice(p.number, *context)
+		if err != nil {
+			return "", err
+		}
+		partUUID, err := readPartitionTag(dev, "PART_ENTRY_UUID")
+		if err != nil {
+			return "", err
+		}
+
+		return "PARTUUID=" + partUUID, nil
+	case "label", "partlabel":
+		// Read back from the device, as mkfsoptions may override the
+		// filesystem label and GPT truncates long partition names
+		tag, prefix := "LABEL", "LABEL="
+		if p.MountIdentifier == "partlabel" {
+			tag, prefix = "PART_ENTRY_NAME", "PARTLABEL="
+		}
+
+		dev, err := i.getPartitionDevice(p.number, *context)
+		if err != nil {
+			return "", err
+		}
+		label, err := readPartitionTag(dev, tag)
+		if err != nil {
+			return "", err
+		}
+		if err := checkIdentifierLabel(label); err != nil {
+			return "", fmt.Errorf("partition '%s' has unusable %s: %w", p.Name, tag, err)
+		}
+
+		return prefix + label, nil
+	default:
+		if p.FSUUID == "" {
+			return "", fmt.Errorf("partition '%s' has no filesystem UUID", p.Name)
+		}
+
+		return "UUID=" + p.FSUUID, nil
+	}
+}
+
 func (i *ImagePartitionAction) generateFSTab(context *debos.Context) error {
 	context.ImageFSTab.Reset()
 
@@ -450,8 +562,10 @@ func (i *ImagePartitionAction) generateFSTab(context *debos.Context) error {
 			/* Do not need to add mount point into fstab */
 			continue
 		}
-		if m.part.FSUUID == "" {
-			return fmt.Errorf("missing fs UUID for partition %s", m.part.Name)
+
+		identifier, err := i.partitionIdentifier(m.part, context)
+		if err != nil {
+			return err
 		}
 
 		fsPassno := 0
@@ -470,8 +584,8 @@ func (i *ImagePartitionAction) generateFSTab(context *debos.Context) error {
 			fsType = "vfat"
 		}
 
-		fmt.Fprintf(&context.ImageFSTab, "UUID=%s\t%s\t%s\t%s\t0\t%d\n",
-			m.part.FSUUID, m.Mountpoint, fsType,
+		fmt.Fprintf(&context.ImageFSTab, "%s\t%s\t%s\t%s\t0\t%d\n",
+			identifier, m.Mountpoint, fsType,
 			strings.Join(options, ","), fsPassno)
 	}
 
@@ -481,10 +595,11 @@ func (i *ImagePartitionAction) generateFSTab(context *debos.Context) error {
 func (i *ImagePartitionAction) generateKernelRoot(context *debos.Context) error {
 	for _, m := range i.Mountpoints {
 		if m.Mountpoint == "/" {
-			if m.part.FSUUID == "" {
-				return errors.New("no fs UUID for root partition")
+			identifier, err := i.partitionIdentifier(m.part, context)
+			if err != nil {
+				return err
 			}
-			context.ImageKernelRoot = fmt.Sprintf("root=UUID=%s", m.part.FSUUID)
+			context.ImageKernelRoot = "root=" + identifier
 
 			break
 		}
@@ -629,13 +744,14 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 		}
 	}
 
-	if p.FS != "none" && p.FSUUID == "" {
-		//nolint:gosec // blkid probe of a partition debos created; no shell is invoked.
-		uuid, err := exec.Command("blkid", "-o", "value", "-s", "UUID", "-p", "-c", "none", path).Output()
+	// Always read back the UUID, as mkfs may store it in a different
+	// form (e.g. case or formatting) than the one configured.
+	if p.FS != "none" {
+		uuid, err := readPartitionTag(path, "UUID")
 		if err != nil {
-			return fmt.Errorf("failed to get uuid: %w", err)
+			return err
 		}
-		p.FSUUID = strings.TrimSpace(string(uuid))
+		p.FSUUID = uuid
 	}
 
 	return nil
@@ -1072,6 +1188,16 @@ func (i *ImagePartitionAction) Verify(context *debos.Context) error { //nolint:c
 			return fmt.Errorf("mkfsoptions set for partition %s which has no filesystem", p.Name)
 		}
 
+		switch p.MountIdentifier {
+		case "", "uuid", "partuuid", "label":
+		case "partlabel":
+			if i.PartitionType != "gpt" {
+				return fmt.Errorf("partition '%s': mountidentifier 'partlabel' is only supported on GPT", p.Name)
+			}
+		default:
+			return fmt.Errorf("partition '%s' has unknown mountidentifier '%s' (valid: uuid, partuuid, label, partlabel)", p.Name, p.MountIdentifier)
+		}
+
 		if i.PartitionType != "gpt" && p.PartLabel != "" {
 			return errors.New("can only set partition partlabel on GPT filesystem")
 		}
@@ -1148,6 +1274,10 @@ func (i *ImagePartitionAction) Verify(context *debos.Context) error { //nolint:c
 
 		if maxLength > 0 && len(p.FSLabel) > maxLength {
 			return fmt.Errorf("fs label for %s '%s' is too long", p.Name, p.FSLabel)
+		}
+
+		if err := p.checkMountIdentifierLabel(); err != nil {
+			return err
 		}
 	}
 
