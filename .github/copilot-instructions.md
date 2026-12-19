@@ -152,9 +152,9 @@ debos uses an **action-based architecture**:
 4. Each action has lifecycle: Verify → PreMachine → Run → Cleanup → PostMachine
 5. Actions run inside fakemachine VM for isolation (unless --disable-fakemachine)
 
-The `Action` interface (in `action.go`) defines: Verify, PreMachine, PreNoMachine, Run, Cleanup, PostMachine, PostMachineCleanup.
+The `Action` interface (in `action.go`) defines: Verify, CheckEnvironment, PreMachine, PreNoMachine, Run, Cleanup, PostMachine, PostMachineCleanup.
 
-**Note:** The action lifecycle differs when running with or without fakemachine (--disable-fakemachine). PreMachine is called when using fakemachine, while PreNoMachine is called when not using fakemachine.
+**Note:** The action lifecycle differs when running with or without fakemachine (--disable-fakemachine). PreMachine is called when using fakemachine, while PreNoMachine is called when not using fakemachine. CheckEnvironment runs in the same environment as Run (inside fakemachine, or on the host when fakemachine is disabled), before any action runs.
 
 ## CI/CD Pipeline
 

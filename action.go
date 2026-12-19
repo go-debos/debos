@@ -71,6 +71,11 @@ func (c *Context) Origin(o string) (string, bool) {
 type Action interface {
 	/* FIXME verify should probably be prepare or somesuch */
 	Verify(context *Context) error
+	// CheckEnvironment() checks that the tools the action needs are
+	// available. It runs in the same environment as Run() (the fake
+	// machine, or the host when fakemachine is disabled), before
+	// PreNoMachine() and before any action has run.
+	CheckEnvironment(context *Context) error
 	PreMachine(context *Context, m *fakemachine.Machine, args *[]string) error
 	PreNoMachine(context *Context) error
 	Run(context *Context) error
@@ -92,6 +97,9 @@ type BaseAction struct {
 
 // Verify does nothing.
 func (b *BaseAction) Verify(_ *Context) error { return nil }
+
+// CheckEnvironment does nothing.
+func (b *BaseAction) CheckEnvironment(_ *Context) error { return nil }
 
 // PreMachine does nothing.
 func (b *BaseAction) PreMachine(_ *Context,
