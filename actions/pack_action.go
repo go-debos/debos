@@ -83,6 +83,52 @@ func (pf *PackAction) Verify(_ *debos.Context) error {
 		pf.Compression, strings.Join(possibleTypes, ", "))
 }
 
+// tarAutoCompressionPrograms maps the file suffixes tar's --auto-compress
+// option recognises to the compression program tar runs for them.
+var tarAutoCompressionPrograms = map[string]string{
+	".gz":   "gzip",
+	".tgz":  "gzip",
+	".taz":  "gzip",
+	".bz2":  "bzip2",
+	".tz2":  "bzip2",
+	".tbz":  "bzip2",
+	".tbz2": "bzip2",
+	".lz":   "lzip",
+	".lzma": "lzma",
+	".tlz":  "lzma",
+	".lzo":  "lzop",
+	".xz":   "xz",
+	".txz":  "xz",
+	".zst":  "zstd",
+	".tzst": "zstd",
+}
+
+// CheckEnvironment checks that tar and the compression program tar will
+// run are available.
+func (pf *PackAction) CheckEnvironment(_ *debos.Context) error {
+	// With auto compression tar picks the program itself, so pigz isn't
+	// used for gzip.
+	var program string
+	if pf.Compression == "auto" {
+		program = tarAutoCompressionPrograms[path.Ext(pf.File)]
+	} else {
+		program = debos.TarCompressionProgram(pf.Compression)
+	}
+
+	commands := []string{"tar"}
+	if program != "" {
+		commands = append(commands, program)
+	}
+
+	for _, c := range commands {
+		if _, err := debos.FindExecutable(c); err != nil {
+			return fmt.Errorf("missing required command: %w", err)
+		}
+	}
+
+	return nil
+}
+
 // Run runs the pack action.
 func (pf *PackAction) Run(context *debos.Context) error {
 	usePigz := false

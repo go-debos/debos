@@ -536,13 +536,10 @@ func (i *ImagePartitionAction) PreMachine(context *debos.Context, m *fakemachine
 	return nil
 }
 
-func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Context) error {
-	label := fmt.Sprintf("formatting partition %d", p.number)
-	path, err := i.getPartitionDevice(p.number, context)
-	if err != nil {
-		return err
-	}
-
+// mkfsCommand returns the command used to create the filesystem of a
+// partition, without the extra mkfs options and the device; it is empty if
+// the partition isn't formatted.
+func mkfsCommand(p *Partition) []string {
 	cmdline := []string{}
 	switch p.FS {
 	case "fat", "fat12", "fat16", "fat32", "msdos", "vfat":
@@ -583,8 +580,6 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 		cmdline = append(cmdline, "mkfs.hfsplus", "-v", p.FSLabel)
 	case "hfsx":
 		cmdline = append(cmdline, "mkfs.hfsplus", "-s", "-v", p.FSLabel)
-		// hfsx is case-insensitive hfs+, should be treated as "normal" hfs+ from now on
-		p.FS = "hfsplus"
 	case "xfs":
 		cmdline = append(cmdline, "mkfs.xfs", "-L", p.FSLabel)
 		if len(p.FSUUID) > 0 {
@@ -604,6 +599,23 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 				cmdline = append(cmdline, "-U", p.FSUUID)
 			}
 		}
+	}
+
+	return cmdline
+}
+
+func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Context) error {
+	label := fmt.Sprintf("formatting partition %d", p.number)
+	path, err := i.getPartitionDevice(p.number, context)
+	if err != nil {
+		return err
+	}
+
+	cmdline := mkfsCommand(p)
+
+	// hfsx is case-insensitive hfs+, should be treated as "normal" hfs+ from now on
+	if p.FS == "hfsx" {
+		p.FS = "hfsplus"
 	}
 
 	if len(cmdline) != 0 {
@@ -966,6 +978,53 @@ func (i *ImagePartitionAction) PostMachineCleanup(context *debos.Context) error 
 	}
 
 	return nil
+}
+
+// CheckEnvironment checks that the partitioning and formatting tools the
+// action will use are available.
+func (i *ImagePartitionAction) CheckEnvironment(context *debos.Context) error {
+	commands := []string{"parted", "udevadm"}
+
+	// Without fakemachine, PreNoMachine sets the loop device's sector size
+	// with losetup.
+	if !fakemachine.InMachine() && context.SectorSize != 512 {
+		commands = append(commands, "losetup")
+	}
+
+	needSfdisk := len(i.DiskID) > 0
+	needBlkid := false
+	for idx := range i.Partitions {
+		p := &i.Partitions[idx]
+
+		if p.PartType != "" || len(p.PartAttrs) > 0 || len(p.PartUUID) > 0 {
+			needSfdisk = true
+		}
+
+		if p.FS != "none" && p.FSUUID == "" {
+			needBlkid = true
+		}
+
+		if cmdline := mkfsCommand(p); len(cmdline) > 0 && !slices.Contains(commands, cmdline[0]) {
+			commands = append(commands, cmdline[0])
+		}
+	}
+
+	if needSfdisk {
+		commands = append(commands, "sfdisk")
+	}
+	if needBlkid {
+		commands = append(commands, "blkid")
+	}
+
+	// Report every missing command, rather than one per run.
+	var errs []error
+	for _, c := range commands {
+		if _, err := debos.FindExecutable(c); err != nil {
+			errs = append(errs, fmt.Errorf("missing required command: %w", err))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // Verify checks the properties of the image-partition action.

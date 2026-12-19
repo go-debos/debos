@@ -207,6 +207,15 @@ func (d *DebootstrapAction) Verify(context *debos.Context) error {
 	return nil
 }
 
+// CheckEnvironment checks that debootstrap is available.
+func (d *DebootstrapAction) CheckEnvironment(_ *debos.Context) error {
+	if _, err := debos.FindExecutable("debootstrap"); err != nil {
+		return fmt.Errorf("missing required command: %w", err)
+	}
+
+	return nil
+}
+
 // PreMachine prepares the debootstrap action to run in the fake machine.
 func (d *DebootstrapAction) PreMachine(context *debos.Context, m *fakemachine.Machine, _ *[]string) error {
 	mounts := d.listOptionFiles(context)
