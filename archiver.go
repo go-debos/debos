@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -119,12 +118,30 @@ func tarOptions(compression string) (string, bool) {
 	return option, ok
 }
 
+// TarCompressionProgram returns the program tar runs for a compression type,
+// or an empty string if the type needs none. For gz, pigz is returned when it
+// is available, as it is then used instead of gzip.
+func TarCompressionProgram(compression string) string {
+	switch compression {
+	case "gz":
+		if _, err := FindExecutable("pigz"); err == nil {
+			return "pigz"
+		}
+
+		return "gzip"
+	case "bzip2", "lzip", "lzma", "lzop", "xz", "zstd":
+		return compression
+	default:
+		return ""
+	}
+}
+
 // Unpack extracts the tarball into destination.
 func (tar *ArchiveTar) Unpack(destination string) error {
 	command := []string{"tar"}
 	usePigz := false
 	if compression, ok := tar.options["tarcompression"]; ok && compression == "gz" {
-		if _, err := exec.LookPath("pigz"); err == nil {
+		if _, err := FindExecutable("pigz"); err == nil {
 			usePigz = true
 		}
 	}

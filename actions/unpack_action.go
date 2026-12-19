@@ -81,6 +81,45 @@ func (pf *UnpackAction) Verify(_ *debos.Context) error {
 	return nil
 }
 
+// CheckEnvironment checks that the commands needed to unpack the archive
+// are available.
+func (pf *UnpackAction) CheckEnvironment(_ *debos.Context) error {
+	// Without a file name the archive is the origin itself, so its type is
+	// only known once it exists, unless the compression shows it's a tarball.
+	if pf.File == "" && pf.Compression == "" {
+		return nil
+	}
+
+	archive, err := debos.NewArchive(pf.File)
+	if err != nil {
+		return fmt.Errorf("failed to open archive %s: %w", pf.File, err)
+	}
+
+	var commands []string
+	switch archive.Type() {
+	case debos.Tar:
+		commands = append(commands, "tar")
+		// Without an explicit compression tar detects it from the archive,
+		// so the program it will run isn't known yet.
+		if program := debos.TarCompressionProgram(pf.Compression); program != "" {
+			commands = append(commands, program)
+		}
+	case debos.Zip:
+		commands = append(commands, "unzip")
+	case debos.Deb:
+		commands = append(commands, "dpkg")
+	default:
+	}
+
+	for _, c := range commands {
+		if _, err := debos.FindExecutable(c); err != nil {
+			return fmt.Errorf("missing required command: %w", err)
+		}
+	}
+
+	return nil
+}
+
 // Run runs the unpack action.
 func (pf *UnpackAction) Run(context *debos.Context) error {
 	var origin string

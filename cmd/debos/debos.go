@@ -456,6 +456,16 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 		return
 	}
 
+	// Check the environment where the actions will run, so missing tools
+	// are reported before the first action starts. Run the checks before
+	// PreNoMachine so a failure doesn't leave anything to clean up.
+	for _, a := range r.Actions {
+		err = a.CheckEnvironment(&context)
+		if handleError(&context, err, a, "CheckEnvironment") {
+			return
+		}
+	}
+
 	if !fakemachine.InMachine() {
 		for _, a := range r.Actions {
 			// Stack PostMachineCleanup methods

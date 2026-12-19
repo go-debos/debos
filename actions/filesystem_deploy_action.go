@@ -57,6 +57,15 @@ func NewFilesystemDeployAction() *FilesystemDeployAction {
 	return fd
 }
 
+// CheckEnvironment checks that cp is available.
+func (fd *FilesystemDeployAction) CheckEnvironment(_ *debos.Context) error {
+	if _, err := debos.FindExecutable("cp"); err != nil {
+		return fmt.Errorf("missing required command: %w", err)
+	}
+
+	return nil
+}
+
 func (fd *FilesystemDeployAction) setupFSTab(context *debos.Context) (err error) {
 	if context.ImageFSTab.Len() == 0 {
 		return errors.New("fstab not generated, missing image-partition action?")

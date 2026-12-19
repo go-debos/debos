@@ -316,3 +316,21 @@ func (cmd Command) Run(label string, cmdline ...string) (err error) {
 
 	return nil
 }
+
+// FindExecutable looks up the named executable in PATH, the same way the
+// commands run by Command are found, and returns its full path. A name
+// containing a slash is used as is and only checked to be executable.
+func FindExecutable(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		// Drop exec.Error's prefix, which repeats the name.
+		var execErr *exec.Error
+		if errors.As(err, &execErr) {
+			err = execErr.Err
+		}
+
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+
+	return path, nil
+}
