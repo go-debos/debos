@@ -79,6 +79,23 @@ func (d *PacstrapAction) Verify(context *debos.Context) error {
 	return nil
 }
 
+// CheckEnvironment checks that pacstrap and pacman-key are available.
+func (d *PacstrapAction) CheckEnvironment(_ *debos.Context) error {
+	// The action only runs in the fake machine; without one PreNoMachine
+	// reports that, which is more useful than reporting missing commands.
+	if !fakemachine.InMachine() {
+		return nil
+	}
+
+	for _, c := range []string{"pacman-key", "pacstrap"} {
+		if _, err := debos.FindExecutable(c); err != nil {
+			return fmt.Errorf("missing required command: %w", err)
+		}
+	}
+
+	return nil
+}
+
 // PreNoMachine prepares the pacstrap action to run without a fake machine.
 func (d *PacstrapAction) PreNoMachine(_ *debos.Context) error {
 	return errors.New("action requires fakemachine")
