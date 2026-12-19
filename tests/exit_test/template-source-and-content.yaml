@@ -1,0 +1,13 @@
+---
+architecture: amd64
+strict: true
+
+actions:
+  # This template action is expected to error out because 'source' and
+  # 'content' are mutually exclusive.
+  - action: template
+    description: Template with both source and content
+    source: template-create-destination.in
+    content: |
+      inline
+    destination: /etc/foo

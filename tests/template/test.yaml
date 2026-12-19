@@ -1,4 +1,5 @@
 ---
+{{- $hostname := or .hostname "debos-inline" }}
 architecture: amd64
 strict: true
 
@@ -18,6 +19,13 @@ actions:
     destination: /nested/dir/etc/hostname
     variables:
       hostname: debos-test
+
+  - action: template
+    description: write inline content using recipe templating
+    content: |
+      hostname={{ $hostname }}
+      {{ "upper" | upper }}
+    destination: /nested/inline/etc/inline.conf
 
   - action: run
     description: create an existing non-executable file and an absolute symlink
@@ -55,6 +63,14 @@ actions:
       Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
       EOF
       diff -u "$ARTIFACTDIR/debian.sources.expected" "$ROOTDIR/etc/apt/sources.list.d/debian.sources"
+
+  - action: run
+    description: verify inline content was written as is
+    chroot: false
+    command: |
+      printf 'hostname=debos-inline\nUPPER\n' > "$ARTIFACTDIR/inline.conf.expected"
+      diff -u "$ARTIFACTDIR/inline.conf.expected" "$ROOTDIR/nested/inline/etc/inline.conf"
+      test "$(stat -c %a "$ROOTDIR/nested/inline/etc/inline.conf")" = 644
 
   - action: run
     description: verify nested template destination was created

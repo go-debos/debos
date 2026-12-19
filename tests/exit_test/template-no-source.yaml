@@ -3,8 +3,8 @@ architecture: amd64
 strict: true
 
 actions:
-  # This template action is expected to error out because the mandatory
-  # 'source' property is missing.
+  # This template action is expected to error out because neither the
+  # 'source' nor the 'content' property is set.
   - action: template
     description: Template with no source
     destination: /etc/foo

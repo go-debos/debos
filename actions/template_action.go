@@ -3,6 +3,7 @@ Template Action
 
 Render a text template from the recipe directory into the target filesystem.
 The template is processed using Go's standard text/template package.
+Alternatively, write content given inline in the recipe.
 
 	# Yaml syntax:
 	- action: template
@@ -12,9 +13,21 @@ The template is processed using Go's standard text/template package.
 	    key1: value1
 	    key2: value2
 
+	# Yaml syntax for inline content:
+	- action: template
+	  content: |
+	    file content
+	  destination: /absolute/path/inside/rootfs
+
 Mandatory properties:
 
 - source -- path to the template file, relative to the recipe directory.
+Mandatory unless content is set; source and content are mutually exclusive.
+
+- content -- content to write, given inline in the recipe. Mandatory unless
+source is set. The content is written as is: it isn't rendered again by this
+action, but as the recipe itself is a template, it can use recipe variables
+and the same template functions, e.g. `{{ $hostname }}`.
 
 - destination -- absolute path of the file inside the target rootfs where the
 rendered template will be written. Any missing parent directories will be
@@ -23,7 +36,8 @@ created.
 Optional properties:
 
 - variables -- map of string keys to values passed to the Go template
-renderer. Values are referenced from the template as `{{ .key }}`.
+renderer. Values are referenced from the template as `{{ .key }}`. Only
+supported with source.
 
 The same template functions as in recipes are available, see the recipe
 action documentation.
@@ -32,7 +46,8 @@ The template is parsed and rendered while the recipe is verified, so syntax
 errors and references to undefined variables are reported before the build
 starts.
 
-The rendered file is given the mode of the source template. An existing
+The rendered file is given the mode of the source template, or 0644 for
+inline content. An existing
 destination is replaced; if it is a symlink, the symlink itself is replaced
 rather than the file it points to.
 
@@ -75,13 +90,19 @@ type TemplateAction struct {
 	debos.BaseAction `yaml:",inline"`
 
 	Source      string            // path to the template file, relative to recipe dir
+	Content     string            // inline content, instead of source
 	Destination string            // absolute path inside the target rootfs
 	Variables   map[string]string // variables passed to the template engine
 }
 
 // render parses and executes the source template, returning the rendered
-// content and the mode of the source file.
+// content and the mode of the source file. Inline content is returned as is,
+// with mode 0644.
 func (t *TemplateAction) render(context *debos.Context) (*bytes.Buffer, os.FileMode, error) {
+	if t.Content != "" {
+		return bytes.NewBufferString(t.Content), 0o644, nil
+	}
+
 	source := debos.CleanPathAt(t.Source, context.RecipeDir)
 
 	info, err := os.Stat(source)
@@ -105,8 +126,14 @@ func (t *TemplateAction) render(context *debos.Context) (*bytes.Buffer, os.FileM
 // Verify checks the properties of the template action and that the
 // template renders.
 func (t *TemplateAction) Verify(context *debos.Context) error {
-	if len(t.Source) == 0 {
-		return errors.New("property 'source' is mandatory for template action")
+	if len(t.Source) == 0 && len(t.Content) == 0 {
+		return errors.New("property 'source' or 'content' is mandatory for template action")
+	}
+	if len(t.Source) != 0 && len(t.Content) != 0 {
+		return errors.New("properties 'source' and 'content' are mutually exclusive for template action")
+	}
+	if len(t.Content) != 0 && len(t.Variables) != 0 {
+		return errors.New("property 'variables' is only supported with 'source' for template action")
 	}
 	if len(t.Destination) == 0 {
 		return errors.New("property 'destination' is mandatory for template action")
@@ -138,7 +165,11 @@ func (t *TemplateAction) Run(context *debos.Context) error {
 		return fmt.Errorf("could not create parent destination path '%s': %w", destinationParent, err)
 	}
 
-	log.Printf("Rendering template %s to %s", t.Source, destination)
+	if t.Content != "" {
+		log.Printf("Writing inline content to %s", destination)
+	} else {
+		log.Printf("Rendering template %s to %s", t.Source, destination)
+	}
 	if err := debos.WriteFile(destination, rendered, mode); err != nil {
 		return fmt.Errorf("failed to write rendered template to '%s': %w", destination, err)
 	}
