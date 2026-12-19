@@ -91,6 +91,15 @@ expect_success debos overlay-absolute-path.yaml
 expect_failure debos overlay-missing-source.yaml
 expect_failure debos overlay-no-source.yaml
 expect_success debos overlay-create-destination.yaml
+expect_failure debos template-missing-source.yaml
+expect_failure debos template-no-source.yaml
+expect_failure debos template-source-and-content.yaml
+expect_failure debos template-content-variables.yaml
+expect_failure debos template-invalid-mode.yaml
+expect_failure debos template-no-destination.yaml
+expect_failure debos template-bad-syntax.yaml
+expect_failure debos template-missing-variable.yaml
+expect_success debos template-create-destination.yaml
 expect_failure debos missing-mountpoint.yaml
 expect_failure debos missing-partition.yaml
 expect_failure debos run-broken-symlink.yaml
@@ -123,6 +132,15 @@ expect_success $SUDO debos unknown-property.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property.yaml --disable-fakemachine
 expect_success $SUDO debos unknown-property-recipe.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property-recipe.yaml --disable-fakemachine
+expect_failure $SUDO debos template-missing-source.yaml --disable-fakemachine
+expect_failure $SUDO debos template-no-source.yaml --disable-fakemachine
+expect_failure $SUDO debos template-source-and-content.yaml --disable-fakemachine
+expect_failure $SUDO debos template-content-variables.yaml --disable-fakemachine
+expect_failure $SUDO debos template-invalid-mode.yaml --disable-fakemachine
+expect_failure $SUDO debos template-no-destination.yaml --disable-fakemachine
+expect_failure $SUDO debos template-bad-syntax.yaml --disable-fakemachine
+expect_failure $SUDO debos template-missing-variable.yaml --disable-fakemachine
+expect_success $SUDO debos template-create-destination.yaml --disable-fakemachine
 
 echo
 if [[ $FAILURES -ne 0 ]]; then

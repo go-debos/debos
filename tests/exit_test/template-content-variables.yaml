@@ -1,0 +1,14 @@
+---
+architecture: amd64
+strict: true
+
+actions:
+  # This template action is expected to error out because 'variables' is only
+  # supported with 'source'.
+  - action: template
+    description: Inline content with variables
+    content: |
+      inline
+    destination: /etc/foo
+    variables:
+      key: value

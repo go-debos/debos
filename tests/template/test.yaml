@@ -1,0 +1,117 @@
+---
+{{- $hostname := or .hostname "debos-inline" }}
+architecture: amd64
+strict: true
+
+actions:
+  - action: template
+    description: render an apt sources file from a template
+    source: files/debian.sources.in
+    destination: /etc/apt/sources.list.d/debian.sources
+    variables:
+      mirror: http://deb.debian.org/debian/
+      suite: trixie
+      components: main contrib
+
+  - action: template
+    description: render /etc/hostname into a nested directory that does not exist yet
+    source: files/hostname.in
+    destination: /nested/dir/etc/hostname
+    variables:
+      hostname: debos-test
+
+  - action: template
+    description: write inline content using recipe templating
+    content: |
+      hostname={{ $hostname }}
+      {{ "upper" | upper }}
+    destination: /nested/inline/etc/inline.conf
+
+  - action: template
+    description: write inline content with special mode bits
+    content: |
+      special
+    destination: /etc/template-special
+    mode: "4750"
+
+  - action: run
+    description: create an existing non-executable file and an absolute symlink
+    chroot: false
+    command: |
+      mkdir -p "$ROOTDIR/usr/local/bin"
+      echo old > "$ROOTDIR/usr/local/bin/hello"
+      chmod 644 "$ROOTDIR/usr/local/bin/hello"
+      echo host > /tmp/template-host-target
+      ln -s /tmp/template-host-target "$ROOTDIR/etc/template-link"
+
+  - action: template
+    description: render an executable template over an existing file
+    source: files/script.in
+    destination: /usr/local/bin/hello
+    mode: 0755
+    variables:
+      message: hello world
+
+  - action: template
+    description: render an executable template without a mode
+    source: files/script.in
+    destination: /usr/local/bin/hello-default
+    variables:
+      message: hello world
+
+  - action: template
+    description: render a template over an absolute symlink
+    source: files/link.in
+    destination: /etc/template-link
+    variables:
+      content: rootfs
+
+  - action: run
+    description: verify rendered apt sources content
+    chroot: false
+    command: |
+      cat <<'EOF' > "$ARTIFACTDIR/debian.sources.expected"
+      Types: deb
+      URIs: http://deb.debian.org/debian
+      Suites: trixie trixie-updates
+      Components: main contrib
+      Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+      EOF
+      diff -u "$ARTIFACTDIR/debian.sources.expected" "$ROOTDIR/etc/apt/sources.list.d/debian.sources"
+
+  - action: run
+    description: verify inline content was written as is
+    chroot: false
+    command: |
+      printf 'hostname=debos-inline\nUPPER\n' > "$ARTIFACTDIR/inline.conf.expected"
+      diff -u "$ARTIFACTDIR/inline.conf.expected" "$ROOTDIR/nested/inline/etc/inline.conf"
+      test "$(stat -c %a "$ROOTDIR/nested/inline/etc/inline.conf")" = 644
+
+  - action: run
+    description: verify nested template destination was created
+    chroot: false
+    command: |
+      test "$(cat "$ROOTDIR/nested/dir/etc/hostname")" = "debos-test"
+      test "$(stat -c %a "$ROOTDIR/nested/dir/etc/hostname")" = 644
+
+  - action: run
+    description: verify inline content was written with the given mode
+    chroot: false
+    command: |
+      test "$(stat -c %a "$ROOTDIR/etc/template-special")" = 4750
+
+  - action: run
+    description: verify existing file was replaced with the given mode
+    chroot: false
+    command: |
+      test "$(stat -c %a "$ROOTDIR/usr/local/bin/hello")" = 755
+      test "$(stat -c %a "$ROOTDIR/usr/local/bin/hello-default")" = 644
+      test "$(sh "$ROOTDIR/usr/local/bin/hello")" = "hello world"
+
+  - action: run
+    description: verify symlink was replaced rather than followed
+    chroot: false
+    command: |
+      test ! -L "$ROOTDIR/etc/template-link"
+      test "$(cat "$ROOTDIR/etc/template-link")" = rootfs
+      test "$(cat /tmp/template-host-target)" = host

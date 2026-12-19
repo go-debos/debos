@@ -1,0 +1,5 @@
+Types: deb
+URIs: {{ .mirror | trimSuffix "/" }}
+Suites: {{ .suite }} {{ .suite }}-updates
+Components: {{ .components }}
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

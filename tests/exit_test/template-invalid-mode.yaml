@@ -1,0 +1,13 @@
+---
+architecture: amd64
+strict: true
+
+actions:
+  # This template action is expected to error out because the mode isn't a
+  # valid octal number.
+  - action: template
+    description: Template with an invalid mode
+    content: |
+      inline
+    destination: /etc/foo
+    mode: 0855
