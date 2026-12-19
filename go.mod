@@ -6,7 +6,7 @@ require (
 	al.essio.dev/pkg/shellescape v1.6.1
 	github.com/docker/go-units v0.5.0
 	github.com/freddierice/go-losetup/v2 v2.0.1
-	github.com/go-debos/fakemachine v0.0.14
+	github.com/go-debos/fakemachine v0.0.15-0.20261230083313-99030337bd83
 	github.com/go-task/slim-sprig/v3 v3.0.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
