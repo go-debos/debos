@@ -27,6 +27,13 @@ actions:
       {{ "upper" | upper }}
     destination: /nested/inline/etc/inline.conf
 
+  - action: template
+    description: write inline content with special mode bits
+    content: |
+      special
+    destination: /etc/template-special
+    mode: "4750"
+
   - action: run
     description: create an existing non-executable file and an absolute symlink
     chroot: false
@@ -41,6 +48,14 @@ actions:
     description: render an executable template over an existing file
     source: files/script.in
     destination: /usr/local/bin/hello
+    mode: 0755
+    variables:
+      message: hello world
+
+  - action: template
+    description: render an executable template without a mode
+    source: files/script.in
+    destination: /usr/local/bin/hello-default
     variables:
       message: hello world
 
@@ -77,13 +92,20 @@ actions:
     chroot: false
     command: |
       test "$(cat "$ROOTDIR/nested/dir/etc/hostname")" = "debos-test"
+      test "$(stat -c %a "$ROOTDIR/nested/dir/etc/hostname")" = 644
 
   - action: run
-    description: verify existing file was replaced with the template mode
+    description: verify inline content was written with the given mode
     chroot: false
     command: |
-      test "$(stat -c %a "$ROOTDIR/usr/local/bin/hello")" = "$(stat -c %a "$RECIPEDIR/files/script.in")"
-      test -x "$ROOTDIR/usr/local/bin/hello"
+      test "$(stat -c %a "$ROOTDIR/etc/template-special")" = 4750
+
+  - action: run
+    description: verify existing file was replaced with the given mode
+    chroot: false
+    command: |
+      test "$(stat -c %a "$ROOTDIR/usr/local/bin/hello")" = 755
+      test "$(stat -c %a "$ROOTDIR/usr/local/bin/hello-default")" = 644
       test "$(sh "$ROOTDIR/usr/local/bin/hello")" = "hello world"
 
   - action: run
