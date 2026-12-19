@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path"
 	"runtime/debug"
 	"strings"
@@ -187,9 +188,19 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 		return
 	}
 
-	// Set interactive shell binary only if '--debug-shell' options passed
+	// Set interactive shell binary only if '--debug-shell' options passed.
+	// Resolve it now, as the debug shell is only started once the build has
+	// failed, and os.StartProcess doesn't search PATH.
 	if options.DebugShell {
-		context.DebugShell = options.Shell
+		shell, err := exec.LookPath(options.Shell)
+		if err != nil {
+			log.Printf("Couldn't find debug shell: %v\n", err)
+			context.State = debos.Failed
+
+			return
+		}
+		options.Shell = shell
+		context.DebugShell = shell
 	}
 
 	if options.PrintRecipe {
