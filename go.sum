@@ -6,8 +6,8 @@ github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
 github.com/freddierice/go-losetup/v2 v2.0.1 h1:wPDx/Elu9nDV8y/CvIbEDz5Xi5Zo80y4h7MKbi3XaAI=
 github.com/freddierice/go-losetup/v2 v2.0.1/go.mod h1:TEyBrvlOelsPEhfWD5rutNXDmUszBXuFnwT1kIQF4J8=
-github.com/go-debos/fakemachine v0.0.14 h1:hRFb81hOPFb0VrgIBWWj42Mqejw3tqfNAMkGyMcLtqk=
-github.com/go-debos/fakemachine v0.0.14/go.mod h1:ZhOW3LplFFlgIX5MocFW5oEwktryJFKA39yQT/HGt48=
+github.com/go-debos/fakemachine v0.0.15-0.20261219024019-8f512a4a226b h1:ULZWcntbnHG8VvGvmKxUnj3Mb/DLNdlfPqQP6ggpSCw=
+github.com/go-debos/fakemachine v0.0.15-0.20261219024019-8f512a4a226b/go.mod h1:ZhOW3LplFFlgIX5MocFW5oEwktryJFKA39yQT/HGt48=
 github.com/go-task/slim-sprig/v3 v3.0.0 h1:sUs3vkvUymDpBKi3qH1YSqBQk9+9D/8M2mN1vB6EwHI=
 github.com/go-task/slim-sprig/v3 v3.0.0/go.mod h1:W848ghGpv3Qj3dhTPRyJypKRiqCdHZiAzKg9hl15HA8=
 github.com/goccy/go-yaml v1.19.2 h1:PmFC1S6h8ljIz6gMRBopkjP1TVT7xuwrButHID66PoM=
