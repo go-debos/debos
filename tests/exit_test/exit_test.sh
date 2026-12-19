@@ -55,6 +55,36 @@ function expect_warning_once {
     fi
 }
 
+# Check that a command succeeds and its output contains each of the given
+# strings: expect_output STRING... -- COMMAND...
+function expect_output {
+    local STRINGS=()
+    while [[ "$1" != "--" ]]; do
+        STRINGS+=("$1")
+        shift
+    done
+    shift
+    local CMD="$@"
+    local OUT
+    local RET
+    echo
+    echo "Running ${CMD}"
+    OUT=$($CMD 2>&1)
+    RET=$?
+    echo "${OUT}"
+    if [[ $RET -ne 0 ]]; then
+        test_failed "${CMD} failed with exitcode ${RET}, expected success"
+        return
+    fi
+    for STRING in "${STRINGS[@]}"; do
+        if ! grep -qF -- "${STRING}" <<<"${OUT}"; then
+            test_failed "${CMD} output is missing '${STRING}'"
+            return
+        fi
+    done
+    test_passed
+}
+
 function rename_command {
     newname="$1"
     shift
@@ -105,6 +135,7 @@ expect_failure debos --strict unknown-property.yaml
 expect_failure debos unknown-property-strict.yaml
 expect_success debos unknown-property-recipe.yaml
 expect_failure debos --strict unknown-property-recipe.yaml
+expect_output "Top-level action took " "Sub-recipe action took " "Included recipe took " "Recipe took " -- debos timing.yaml
 
 expect_failure $SUDO debos missing-file.yaml --disable-fakemachine
 expect_failure $SUDO debos garbled.yaml --disable-fakemachine
@@ -123,6 +154,7 @@ expect_success $SUDO debos unknown-property.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property.yaml --disable-fakemachine
 expect_success $SUDO debos unknown-property-recipe.yaml --disable-fakemachine
 expect_failure $SUDO debos --strict unknown-property-recipe.yaml --disable-fakemachine
+expect_output "Top-level action took " "Sub-recipe action took " "Included recipe took " "Recipe took " -- $SUDO debos timing.yaml --disable-fakemachine
 
 echo
 if [[ $FAILURES -ne 0 ]]; then

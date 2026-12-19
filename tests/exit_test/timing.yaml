@@ -1,0 +1,15 @@
+---
+architecture: amd64
+strict: true
+
+# Check that the time taken by each action, including the actions of
+# included recipes, and by the whole recipe is logged.
+
+actions:
+  - action: run
+    description: Top-level action
+    command: "true"
+
+  - action: recipe
+    description: Included recipe
+    recipe: timing-subrecipe.yaml

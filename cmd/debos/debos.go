@@ -9,6 +9,7 @@ import (
 	"path"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/docker/go-units"
 	"github.com/go-debos/debos"
@@ -67,7 +68,9 @@ func handleError(context *debos.Context, err error, a debos.Action, stage string
 func doRun(r actions.Recipe, context *debos.Context) (success bool) { //nolint:nonamedreturns // deferred cleanups must be able to clear success
 	for _, a := range r.Actions {
 		log.Printf("==== %s ====\n", a)
+		start := time.Now()
 		err := a.Run(context)
+		debos.LogActionDuration(a, start)
 
 		// Cleanup after all actions which attempted to run, even if the
 		// previous cleanup failed. Fail on any errors produced during cleanup,
@@ -102,6 +105,7 @@ func warnLocalhost(variable string, value string) {
 }
 
 func main() { //nolint:cyclop,maintidx // defers stacked in main must run when it returns
+	start := time.Now()
 	context := debos.Context{
 		CommonContext: &debos.CommonContext{},
 		RecipeDir:     "",
@@ -451,6 +455,7 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 			}
 		}
 
+		log.Printf("Recipe took %s", time.Since(start).Round(time.Millisecond))
 		log.Printf("==== Recipe done ====")
 
 		return
@@ -492,6 +497,7 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 				return
 			}
 		}
+		log.Printf("Recipe took %s", time.Since(start).Round(time.Millisecond))
 		log.Printf("==== Recipe done ====")
 	}
 }

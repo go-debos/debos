@@ -1,0 +1,8 @@
+---
+architecture: amd64
+strict: true
+
+actions:
+  - action: run
+    description: Sub-recipe action
+    command: "true"

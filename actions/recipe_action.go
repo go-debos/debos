@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/go-debos/debos"
 	"github.com/go-debos/fakemachine"
@@ -134,7 +135,10 @@ func (recipe *RecipeAction) Run(_ *debos.Context) error {
 		recipe.cleanupActions = append(recipe.cleanupActions, a)
 
 		log.Printf("==== %s ====\n", a)
-		if err := a.Run(&recipe.context); err != nil {
+		start := time.Now()
+		err := a.Run(&recipe.context)
+		debos.LogActionDuration(a, start)
+		if err != nil {
 			return fmt.Errorf("failed to run action (%s): %w", a, err)
 		}
 	}
