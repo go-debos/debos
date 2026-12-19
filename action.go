@@ -5,6 +5,8 @@ package debos
 
 import (
 	"bytes"
+	"log"
+	"time"
 
 	"github.com/go-debos/fakemachine"
 )
@@ -82,6 +84,12 @@ type Action interface {
 	// has run for Action. This method is always executed on the host with user's permissions.
 	PostMachineCleanup(context *Context) error
 	String() string
+}
+
+// LogActionDuration logs how long action a has taken since start, so slow
+// actions can be spotted in build logs.
+func LogActionDuration(a Action, start time.Time) {
+	log.Printf("%s took %s", a, time.Since(start).Round(time.Millisecond))
 }
 
 // BaseAction provides no-op implementations of Action for actions to embed.
