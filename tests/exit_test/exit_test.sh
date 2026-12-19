@@ -55,6 +55,25 @@ function expect_warning_once {
     fi
 }
 
+# Check that debos --log=LOG succeeds and that LOG holds the output from the
+# host and from running the actions, without naming itself. The arguments are
+# not split, so LOG may contain spaces.
+function expect_log {
+    local LOG="$1"
+    shift
+    echo
+    echo "Running debos --log=${LOG} $*"
+    if ! debos --log="${LOG}" "$@"; then
+        test_failed "debos --log=${LOG} $* failed, expected success"
+    elif ! grep -q "==== run ====" "${LOG}" || ! grep -q "==== Recipe done ====" "${LOG}"; then
+        test_failed "${LOG} is missing output"
+    elif grep -q "Writing log to" "${LOG}"; then
+        test_failed "${LOG} names itself"
+    else
+        test_passed
+    fi
+}
+
 function rename_command {
     newname="$1"
     shift
@@ -105,6 +124,23 @@ expect_failure debos --strict unknown-property.yaml
 expect_failure debos unknown-property-strict.yaml
 expect_success debos unknown-property-recipe.yaml
 expect_failure debos --strict unknown-property-recipe.yaml
+
+# fakemachine can't share directories containing spaces at the same path, and
+# a symlink's target may be outside the directory holding the symlink
+LOGDIR=$(mktemp -d)
+mkdir -p "${LOGDIR}/with space" "${LOGDIR}/links" "${LOGDIR}/target" "${LOGDIR}/auto"
+ln -s "${LOGDIR}/target/real.log" "${LOGDIR}/links/link.log"
+expect_log "${LOGDIR}/plain.log" good.yaml
+expect_log "${LOGDIR}/with space/test log.log" good.yaml
+expect_log "${LOGDIR}/links/link.log" good.yaml
+expect_log "${LOGDIR}/nofakemachine.log" good.yaml --disable-fakemachine
+expect_success debos --log --artifactdir="${LOGDIR}/auto" good.yaml
+if ls "${LOGDIR}"/auto/debos-*.log >/dev/null 2>&1; then
+    test_passed
+else
+    test_failed "--log without a file name did not create debos-*.log in the artifact directory"
+fi
+rm -rf "${LOGDIR}"
 
 expect_failure $SUDO debos missing-file.yaml --disable-fakemachine
 expect_failure $SUDO debos garbled.yaml --disable-fakemachine
