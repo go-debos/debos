@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path"
 	"strings"
 
@@ -133,7 +132,7 @@ func (pf *PackAction) CheckEnvironment(_ *debos.Context) error {
 func (pf *PackAction) Run(context *debos.Context) error {
 	usePigz := false
 	if pf.Compression == "gz" {
-		if _, err := exec.LookPath("pigz"); err == nil {
+		if _, err := debos.FindExecutable("pigz"); err == nil {
 			usePigz = true
 		}
 	}

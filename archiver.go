@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -142,7 +141,7 @@ func (tar *ArchiveTar) Unpack(destination string) error {
 	command := []string{"tar"}
 	usePigz := false
 	if compression, ok := tar.options["tarcompression"]; ok && compression == "gz" {
-		if _, err := exec.LookPath("pigz"); err == nil {
+		if _, err := FindExecutable("pigz"); err == nil {
 			usePigz = true
 		}
 	}
