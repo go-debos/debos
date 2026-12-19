@@ -641,6 +641,31 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 	return nil
 }
 
+// getFreeLoopDevice returns a free loop device, creating one if needed.
+//
+// losetup.GetFree() doesn't check whether the LOOP_CTL_GET_FREE ioctl
+// failed and then returns a device with a bogus number, so ask
+// loop-control directly.
+func getFreeLoopDevice() (losetup.Device, error) {
+	ctrl, err := os.OpenFile(losetup.LoopControlPath, os.O_RDWR, 0)
+	if err != nil {
+		return losetup.Device{}, fmt.Errorf("failed to open %s: %w", losetup.LoopControlPath, err)
+	}
+
+	number, _, errno := syscall.Syscall(syscall.SYS_IOCTL, ctrl.Fd(), losetup.CtlGetFree, 0)
+	if closeErr := ctrl.Close(); closeErr != nil {
+		err = fmt.Errorf("failed to close %s: %w", losetup.LoopControlPath, closeErr)
+	}
+	if errno != 0 {
+		return losetup.Device{}, errors.Join(fmt.Errorf("failed to get free loop device: %w", errno), err)
+	}
+	if err != nil {
+		return losetup.Device{}, err
+	}
+
+	return losetup.New(uint64(number), os.O_RDWR), nil
+}
+
 // attachLoopDevice attaches imagePath to a free loop device with partition
 // scanning enabled and the given sector size.
 //
@@ -650,9 +675,9 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 // nor the sector size, so use losetup which configures both atomically with
 // LOOP_CONFIGURE.
 func attachLoopDevice(imagePath string, sectorSize int) (losetup.Device, error) {
-	dev, err := losetup.GetFree()
+	dev, err := getFreeLoopDevice()
 	if err != nil {
-		return dev, fmt.Errorf("failed to get free loop device: %w", err)
+		return dev, err
 	}
 
 	command := []string{"losetup", "--partscan"}
