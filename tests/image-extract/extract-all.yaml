@@ -1,0 +1,7 @@
+---
+architecture: amd64
+strict: true
+
+actions:
+  - action: image-extract
+    description: Extract all partitions
