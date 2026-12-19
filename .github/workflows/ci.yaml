@@ -223,17 +223,6 @@ jobs:
           - { name: "debian (amd64, mmdebstrap)", case: "debian", variables: "-t architecture:amd64 -t tool:mmdebstrap" }
           - { name: "raw", case: "raw", variables: "--memory=256MB" }
           - { name: "overlay", case: "overlay" }
-        exclude:
-          - backend: nofakemachine
-            test: { name: "partitioning", case: "partitioning" }
-          - backend: nofakemachine
-            test: { name: "msdos partitioning", case: "msdos" }
-          - backend: nofakemachine
-            test: { name: "GPT partition names (amd64)", case: "gptnames", variables: "-t architecture:amd64" }
-          - backend: nofakemachine
-            test: { name: "GPT partition names (arm64)", case: "gptnames", variables: "-t architecture:arm64" }
-          - backend: nofakemachine
-            test: { name: "raw", case: "raw" }
         include:
           - backend: kvm
             test: { name: "debian (arm64, debootstrap)", case: "debian", variables: "-t architecture:arm64" }
@@ -259,6 +248,12 @@ jobs:
             test: { name: "4096 sector size GPT partition table", case: "partitioning-sector-size", variables: "-t sectorsize:4096" }
           - backend: kvm
             test: { name: "install-deb", case: "install-deb" }
+          - backend: nofakemachine
+            test: { name: "raw (4096 sector size)", case: "raw", variables: "-t sectorsize:4096" }
+          - backend: nofakemachine
+            test: { name: "512 sector size GPT partition table", case: "partitioning-sector-size", variables: "-t sectorsize:512" }
+          - backend: nofakemachine
+            test: { name: "4096 sector size GPT partition table", case: "partitioning-sector-size", variables: "-t sectorsize:4096" }
     name: ${{matrix.test.name}} on ${{matrix.backend}}
     runs-on: ubuntu-26.04
     steps:

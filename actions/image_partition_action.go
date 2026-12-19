@@ -426,6 +426,7 @@ type ImagePartitionAction struct {
 	size          int64
 	loopDev       losetup.Device
 	usingLoop     bool
+	createdNodes  []string
 }
 
 // UnmarshalYAML decodes a partition from the recipe, rejecting unknown fields.
@@ -511,7 +512,138 @@ func (i *ImagePartitionAction) getPartitionDevice(number int, context debos.Cont
 	return fmt.Sprintf("%s%d", device, number), nil
 }
 
+// Overridable in tests.
+var (
+	sysBlockDir   = "/sys/class/block"
+	devDir        = "/dev"
+	mknod         = syscall.Mknod
+	blockNodeRdev = statBlockNodeRdev
+	udevControl   = "/run/udev/control"
+)
+
+// mkdev encodes a device number the same way as glibc's makedev().
+func mkdev(major, minor uint64) uint64 {
+	return (major&0xfffff000)<<32 | (major&0xfff)<<8 |
+		(minor&0xffffff00)<<12 | minor&0xff
+}
+
+// sysfsDevNumber reads the device number of the named block device from sysfs.
+func sysfsDevNumber(name string) (uint64, error) {
+	data, err := os.ReadFile(filepath.Join(sysBlockDir, name, "dev"))
+	if err != nil {
+		return 0, fmt.Errorf("failed to read device number of %s: %w", name, err)
+	}
+
+	var major, minor uint64
+	if _, err := fmt.Sscanf(string(data), "%d:%d", &major, &minor); err != nil {
+		return 0, fmt.Errorf("failed to parse device number of %s: %w", name, err)
+	}
+
+	return mkdev(major, minor), nil
+}
+
+// statBlockNodeRdev returns the device number of the block device node at path.
+func statBlockNodeRdev(path string) (uint64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, fmt.Errorf("failed to stat %s: %w", path, err)
+	}
+
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || info.Mode()&os.ModeDevice == 0 || info.Mode()&os.ModeCharDevice != 0 {
+		return 0, fmt.Errorf("%s is not a block device", path)
+	}
+
+	return uint64(st.Rdev), nil //nolint:unconvert // Rdev is uint32 on some architectures
+}
+
+// ensureBlockDevice makes sure /dev/<name> is a node for the named block
+// device and returns whether it had to be created.
+//
+// Without udev, e.g. in a container whose /dev is a tmpfs populated at start,
+// nodes for loop devices and their partitions created later never appear, so
+// create them from the device number in sysfs. Otherwise /dev is a devtmpfs,
+// where the kernel creates the node before the call that added the device
+// returns, so there is no point in waiting for it to appear. The device number
+// of a partition can change when the partition table is re-read, so a node
+// that doesn't match sysfs is replaced.
+func ensureBlockDevice(name string) (bool, error) {
+	node := filepath.Join(devDir, name)
+
+	want, err := sysfsDevNumber(name)
+	if err != nil {
+		return false, fmt.Errorf("block device %s not found: %w", name, err)
+	}
+
+	if got, err := blockNodeRdev(node); err == nil && got == want {
+		return false, nil
+	}
+
+	if err := os.Remove(node); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("failed to remove stale device node %s: %w", node, err)
+	}
+
+	log.Printf("Creating missing device node %s", node)
+	if err := mknod(node, syscall.S_IFBLK|0o660, int(want)); err != nil { //nolint:gosec // device numbers fit in an int
+		return false, fmt.Errorf("failed to create device node %s: %w", node, err)
+	}
+
+	return true, nil
+}
+
+// ensureDeviceNode calls ensureBlockDevice for the device node at path and
+// records nodes it creates so Cleanup can remove them.
+func (i *ImagePartitionAction) ensureDeviceNode(path string) error {
+	created, err := ensureBlockDevice(filepath.Base(path))
+	if err != nil {
+		return err
+	}
+
+	if created && !slices.Contains(i.createdNodes, path) {
+		i.createdNodes = append(i.createdNodes, path)
+	}
+
+	return nil
+}
+
+// removeCreatedNodes removes the device nodes created by ensureDeviceNode.
+func (i *ImagePartitionAction) removeCreatedNodes() error {
+	var errs []error
+	for _, node := range i.createdNodes {
+		if err := os.Remove(node); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("failed to remove device node %s: %w", node, err))
+		}
+	}
+	i.createdNodes = nil
+
+	return errors.Join(errs...)
+}
+
+// ensurePartitionNode makes sure the device node of partition number exists
+// when running on a loop device.
+func (i *ImagePartitionAction) ensurePartitionNode(number int, context debos.Context) error {
+	if !i.usingLoop {
+		return nil
+	}
+
+	path, err := i.getPartitionDevice(number, context)
+	if err != nil {
+		return err
+	}
+
+	return i.ensureDeviceNode(path)
+}
+
 func (i *ImagePartitionAction) triggerDeviceNodes(context *debos.Context) error {
+	/* udevadm trigger --settle waits forever if udevd isn't running, e.g.
+	 * in a container, so check for its control socket like libudev does.
+	 */
+	if _, err := os.Stat(udevControl); err != nil {
+		log.Printf("Not triggering device events, udev is not running: %v", err)
+
+		return nil
+	}
+
 	err := debos.Command{}.Run("udevadm", "udevadm", "trigger", "--settle", context.Image)
 	if err != nil {
 		return fmt.Errorf("failed to run udevadm trigger: %w", err)
@@ -641,6 +773,68 @@ func (i *ImagePartitionAction) formatPartition(p *Partition, context debos.Conte
 	return nil
 }
 
+// getFreeLoopDevice returns a free loop device, creating one if needed.
+//
+// losetup.GetFree() doesn't check whether the LOOP_CTL_GET_FREE ioctl
+// failed and then returns a device with a bogus number, so ask
+// loop-control directly.
+func getFreeLoopDevice() (losetup.Device, error) {
+	ctrl, err := os.OpenFile(losetup.LoopControlPath, os.O_RDWR, 0)
+	if err != nil {
+		return losetup.Device{}, fmt.Errorf("failed to open %s: %w", losetup.LoopControlPath, err)
+	}
+
+	number, _, errno := syscall.Syscall(syscall.SYS_IOCTL, ctrl.Fd(), losetup.CtlGetFree, 0)
+	if closeErr := ctrl.Close(); closeErr != nil {
+		err = fmt.Errorf("failed to close %s: %w", losetup.LoopControlPath, closeErr)
+	}
+	if errno != 0 {
+		return losetup.Device{}, errors.Join(fmt.Errorf("failed to get free loop device: %w", errno), err)
+	}
+	if err != nil {
+		return losetup.Device{}, err
+	}
+
+	return losetup.New(uint64(number), os.O_RDWR), nil
+}
+
+// attachLoopDevice attaches imagePath to a free loop device with partition
+// scanning enabled and the given sector size.
+//
+// The loop driver only creates partition devices when partition scanning is
+// enabled, which on kernels booted with loop.max_part=0 (the default) has to
+// be requested when attaching. go-losetup can set neither partition scanning
+// nor the sector size, so use losetup which configures both atomically with
+// LOOP_CONFIGURE.
+func (i *ImagePartitionAction) attachLoopDevice(imagePath string, sectorSize int) (losetup.Device, error) {
+	dev, err := getFreeLoopDevice()
+	if err != nil {
+		return dev, err
+	}
+
+	created, err := ensureBlockDevice(filepath.Base(dev.Path()))
+	if err != nil {
+		return dev, err
+	}
+
+	command := []string{"losetup", "--partscan"}
+	if sectorSize != 512 {
+		command = append(command, "--sector-size", strconv.Itoa(sectorSize))
+	}
+	command = append(command, dev.Path(), imagePath)
+	if err := (debos.Command{}).Run("losetup", command...); err != nil {
+		/* The usual cause is another process attaching the device
+		 * first, which then needs the node, so leave it in place */
+		return dev, fmt.Errorf("failed to attach %s: %w", dev.Path(), err)
+	}
+
+	if created {
+		i.createdNodes = append(i.createdNodes, dev.Path())
+	}
+
+	return dev, nil
+}
+
 // PreNoMachine prepares the image-partition action to run without a fake
 // machine.
 func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
@@ -659,10 +853,10 @@ func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
 		return fmt.Errorf("couldn't close image file: %w", err)
 	}
 
-	// losetup.Attach() can fail due to concurrent attaches in other processes
+	// Attaching can fail due to concurrent attaches in other processes
 	retries := 60
 	for t := 1; t <= retries; t++ {
-		i.loopDev, err = losetup.Attach(imagePath, 0, false)
+		i.loopDev, err = i.attachLoopDevice(imagePath, context.SectorSize)
 		if err == nil {
 			break
 		}
@@ -672,16 +866,6 @@ func (i *ImagePartitionAction) PreNoMachine(context *debos.Context) error {
 
 	if err != nil {
 		return fmt.Errorf("failed to setup loop device: %w", err)
-	}
-
-	// go-losetup doesn't provide a way to change the loop device sector size
-	// see https://github.com/freddierice/go-losetup/pull/10
-	if context.SectorSize != 512 {
-		command := []string{"losetup", "--sector-size", strconv.Itoa(context.SectorSize), i.loopDev.Path()}
-		err = debos.Command{}.Run("losetup", command...)
-		if err != nil {
-			return fmt.Errorf("failed to set loop device sector size: %w", err)
-		}
 	}
 
 	context.Image = i.loopDev.Path()
@@ -818,6 +1002,11 @@ func (i *ImagePartitionAction) Run(context *debos.Context) (err error) { //nolin
 			}
 		}()
 
+		err = i.ensurePartitionNode(p.number, *context)
+		if err != nil {
+			return err
+		}
+
 		err = i.formatPartition(p, *context)
 		if err != nil {
 			return err
@@ -864,6 +1053,14 @@ func (i *ImagePartitionAction) Run(context *debos.Context) (err error) { //nolin
 			err = errors.Join(err, unlockErr)
 		}
 	}()
+
+	/* Re-reading the partition table while setting up later partitions
+	 * can renumber the device nodes of earlier ones */
+	for _, p := range i.Partitions {
+		if err := i.ensurePartitionNode(p.number, *context); err != nil {
+			return err
+		}
+	}
 
 	for _, m := range i.Mountpoints {
 		dev, err := i.getPartitionDevice(m.part.number, *context)
@@ -933,10 +1130,14 @@ func (i *ImagePartitionAction) Cleanup(context *debos.Context) error {
 	}
 
 	if i.usingLoop {
+		/* If detaching fails the device nodes are still in use, so
+		 * only remove them once it succeeded */
 		err := i.loopDev.Detach()
 		if err != nil {
 			return fmt.Errorf("failed to detach loop device: %w", err)
 		}
+
+		nodesErr := i.removeCreatedNodes()
 
 		for range 60 {
 			err = i.loopDev.Remove()
@@ -947,8 +1148,10 @@ func (i *ImagePartitionAction) Cleanup(context *debos.Context) error {
 		}
 
 		if err != nil {
-			return fmt.Errorf("failed to remove loop device: %w", err)
+			return errors.Join(fmt.Errorf("failed to remove loop device: %w", err), nodesErr)
 		}
+
+		return nodesErr
 	}
 
 	return nil
