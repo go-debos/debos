@@ -67,11 +67,16 @@ func CopyFile(src, dst string, mode os.FileMode) (err error) {
 
 		return err
 	}
+	if err = tmp.Chmod(mode); err != nil {
+		err = fmt.Errorf("failed to chmod %s: %w", tmp.Name(), err)
+		if closeErr := tmp.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to close %s: %w", tmp.Name(), closeErr))
+		}
+
+		return err
+	}
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("failed to close %s: %w", tmp.Name(), err)
-	}
-	if err = os.Chmod(tmp.Name(), mode); err != nil {
-		return fmt.Errorf("failed to chmod %s: %w", tmp.Name(), err)
 	}
 
 	if err = os.Rename(tmp.Name(), dst); err != nil {
@@ -84,20 +89,30 @@ func CopyFile(src, dst string, mode os.FileMode) (err error) {
 // CopySymlink creates a symlink at dst pointing to link, replacing an existing
 // file or symlink at dst. Like CopyFile, it fails if dst is a directory.
 func CopySymlink(link, dst string) (err error) {
-	tmpDir, err := os.MkdirTemp(filepath.Dir(dst), ".debos-link-")
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), ".debos-link-")
 	if err != nil {
-		return fmt.Errorf("failed to create temporary directory for %s: %w", dst, err)
+		return fmt.Errorf("failed to create temporary file for %s: %w", dst, err)
 	}
-	defer func() {
-		if removeErr := os.RemoveAll(tmpDir); removeErr != nil {
-			err = errors.Join(err, fmt.Errorf("failed to remove %s: %w", tmpDir, removeErr))
-		}
-	}()
+	tmp := tmpFile.Name()
+	if err = tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
 
-	tmp := filepath.Join(tmpDir, "link")
+		return fmt.Errorf("failed to close %s: %w", tmp, err)
+	}
+	if err = os.Remove(tmp); err != nil {
+		return fmt.Errorf("failed to remove %s: %w", tmp, err)
+	}
 	if err = os.Symlink(link, tmp); err != nil {
 		return fmt.Errorf("failed to create symlink %s: %w", tmp, err)
 	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if removeErr := os.Remove(tmp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("failed to remove %s: %w", tmp, removeErr))
+		}
+	}()
 
 	if err = os.Rename(tmp, dst); err != nil {
 		return fmt.Errorf("failed to rename %s to %s: %w", tmp, dst, err)
@@ -163,7 +178,9 @@ func RealPath(path string) (string, error) {
 }
 
 // RestrictedPath joins dest to prefix and returns the result, or an error if
-// it would point outside of prefix.
+// it would lexically point outside of prefix. It does not resolve symlinks.
+//
+// Deprecated: use RootRelativePath and os.Root for traversal-resistant access.
 func RestrictedPath(prefix, dest string) (string, error) {
 	var err error
 	destination := path.Join(prefix, dest)
@@ -171,9 +188,107 @@ func RestrictedPath(prefix, dest string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to get absolute path of %s: %w", destination, err)
 	}
-	if !strings.HasPrefix(destination, prefix) {
+	base, err := filepath.Abs(prefix)
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path of %s: %w", prefix, err)
+	}
+	relative, err := filepath.Rel(base, destination)
+	if err != nil || !filepath.IsLocal(relative) {
 		return "", fmt.Errorf("resulting path points outside of prefix '%s': '%s'", prefix, destination)
 	}
 
 	return destination, nil
+}
+
+// RootRelativePath converts a recipe path to a local path suitable for os.Root.
+func RootRelativePath(dest string) (string, error) {
+	relative := filepath.Clean(strings.TrimLeft(dest, string(filepath.Separator)))
+	if !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("path points outside of root: %s", dest)
+	}
+
+	return relative, nil
+}
+
+// CopyTreeInRoot copies sourcetree to a destination relative to root.
+func CopyTreeInRoot(sourcetree string, root *os.Root, desttree string) error {
+	err := filepath.Walk(sourcetree, func(p string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return fmt.Errorf("failed to walk %s: %w", p, walkErr)
+		}
+		suffix, err := filepath.Rel(sourcetree, p)
+		if err != nil {
+			return fmt.Errorf("failed to get relative path for %s: %w", p, err)
+		}
+		target := filepath.Join(desttree, suffix)
+		parent, err := root.Open(filepath.Dir(target))
+		if err != nil {
+			return fmt.Errorf("failed to open parent of %s: %w", target, err)
+		}
+		defer func() { _ = parent.Close() }()
+		pinnedTarget := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", parent.Fd()), filepath.Base(target))
+		if info.IsDir() {
+			if err := os.Mkdir(pinnedTarget, info.Mode()); err != nil && !errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("failed to create directory %s: %w", target, err)
+			}
+			dir, err := root.OpenRoot(target)
+			if err != nil {
+				return fmt.Errorf("failed to open directory %s: %w", target, err)
+			}
+			if err := dir.Close(); err != nil {
+				return fmt.Errorf("failed to close directory %s: %w", target, err)
+			}
+
+			return nil
+		}
+		switch info.Mode() & os.ModeType {
+		case 0:
+			err = CopyFile(p, pinnedTarget, info.Mode())
+		case os.ModeSymlink:
+			var link string
+			link, err = os.Readlink(p)
+			if err == nil {
+				err = CopySymlink(link, pinnedTarget)
+			}
+		default:
+			return fmt.Errorf("file %s with mode %v not handled", p, info.Mode())
+		}
+		if err != nil {
+			return fmt.Errorf("failed to copy %s: %w", p, err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to copy tree %s to %s: %w", sourcetree, desttree, err)
+	}
+
+	return nil
+}
+
+// MkdirAllInRoot creates a directory and its parents relative to root.
+func MkdirAllInRoot(root *os.Root, name string, mode os.FileMode) error {
+	if !filepath.IsLocal(name) {
+		return fmt.Errorf("invalid root-relative directory %s", name)
+	}
+	if name == "." {
+		return nil
+	}
+	if err := MkdirAllInRoot(root, filepath.Dir(name), mode); err != nil {
+		return fmt.Errorf("failed to create directory %s: %w", name, err)
+	}
+	if err := root.Mkdir(name, mode); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("failed to create directory %s: %w", name, err)
+		}
+		info, statErr := root.Stat(name)
+		if statErr != nil {
+			return fmt.Errorf("failed to stat directory %s: %w", name, statErr)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", name)
+		}
+	}
+
+	return nil
 }
