@@ -1,3 +1,4 @@
+---
 architecture: amd64
 
 # This test ensures that a recipe can opt in to strict parsing with the

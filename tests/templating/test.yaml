@@ -1,7 +1,9 @@
+---
 # expected to be run with -t escaped:\$bad\'ge\$rs or similar to verify passing
 # variables onwards
 {{ $escaped := or .escaped "$mu'room$" }}
 architecture: amd64
+strict: true
 
 # Test YAML anchors - define reusable command settings
 .common-run-settings: &common-run-settings

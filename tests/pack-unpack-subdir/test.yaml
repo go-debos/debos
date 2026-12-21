@@ -1,8 +1,7 @@
 ---
 {{- $subdirprefix := or .subdirprefix ""}}
-
-
 architecture: amd64
+strict: true
 
 actions:
   - action: unpack

@@ -1,4 +1,6 @@
+---
 architecture: amd64
+strict: true
 
 actions:
   # Create the destination path, and put A on it
