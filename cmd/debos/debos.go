@@ -25,31 +25,25 @@ func determineVersionFromBuild() string {
 		return "unknown"
 	}
 
-	// Try vcs version first as it will only be set on a local build
-	var revision string
-	var modified bool
-	for _, setting := range info.Settings {
-		switch setting.Key {
-		case "vcs.revision":
-			revision = setting.Value
-		case "vcs.modified":
-			modified = setting.Value == "true"
-		}
-	}
-
-	if revision != "" {
-		if modified {
-			return revision + "-dirty"
-		}
-
-		return revision
-	}
-
+	// The go tool sets the module version for "go install pkg@version" and,
+	// since Go 1.24, derives a pseudo-version from the VCS tags for builds
+	// from a local checkout. Without either, such as for "go run", it is
+	// "(devel)".
 	if info.Main.Version != "" {
 		return info.Main.Version
 	}
 
 	return "unknown"
+}
+
+// version returns the injected Version from the build system if set,
+// otherwise the version determined from the debug info.
+func version() string {
+	if len(Version) != 0 {
+		return Version
+	}
+
+	return determineVersionFromBuild()
 }
 
 func handleError(context *debos.Context, err error, a debos.Action, stage string) bool {
@@ -163,12 +157,7 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 	}
 
 	if options.Version {
-		// Use the injected Version from build system if set.
-		// Otherwise try to determine the version from the debug info.
-		if len(Version) == 0 {
-			Version = determineVersionFromBuild()
-		}
-		fmt.Printf("debos %v\n", Version)
+		fmt.Printf("debos %v (fakemachine %v)\n", version(), fakemachine.Version())
 
 		return
 	}
@@ -224,6 +213,12 @@ func main() { //nolint:cyclop,maintidx // defers stacked in main must run when i
 	 * scratchdir, so just set it to /scratch as a dummy to prevent the
 	 * outer debos creating a temporary directory */
 	context.Scratchdir = "/scratch"
+
+	// The debos running inside the fakemachine is the same binary, so only
+	// log the versions once, from the outer one.
+	if !fakemachine.InMachine() {
+		log.Printf("debos %s (fakemachine %s)", version(), fakemachine.Version())
+	}
 
 	runInFakeMachine := !options.DisableFakeMachine && !fakemachine.InMachine()
 	var m *fakemachine.Machine
