@@ -42,7 +42,7 @@ jobs:
       run: go build github.com/sjoerdsimons/ostree-go/pkg/otbuiltin
 
     - name: golangci-lint
-      uses: golangci/golangci-lint-action@v9
+      uses: golangci/golangci-lint-action@v10
       with:
         version: v2.15.0
 
