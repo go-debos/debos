@@ -20,6 +20,7 @@ referenced to downloaded file.
 
 One of the mandatory properties may be omitted with limitations mentioned above.
 It is expected to find archive with name pointed in `file` property inside of `origin` in case if both properties are used.
+Symlinks in a nonempty file path must be relative and remain inside the origin directory.
 
 Optional properties:
 
@@ -29,7 +30,8 @@ The default value is 'artifacts' directory in case if this property is omitted.
 - destdir -- path inside the target rootfs to extract the tarball to. The
 path will be created inside the target rootfs if it doesn't already exist.
 If this property is omitted, the tarball is extracted to the root directory of
-the target rootfs.
+the target rootfs. Symlinks in this path must be relative and remain inside the
+target rootfs.
 
 - compression -- optional hint for unpack allowing to use proper compression method.
 
@@ -45,6 +47,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/go-debos/debos"
 )
@@ -96,12 +99,51 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 		origin = context.Artifactdir
 	}
 
-	infile, err := debos.RestrictedPath(origin, pf.File)
-	if err != nil {
-		return fmt.Errorf("invalid file %s: %w", pf.File, err)
+	infile := origin
+	name := ""
+	if pf.File != "" {
+		var err error
+		name, err = debos.RootRelativePath(pf.File)
+		if err != nil {
+			return fmt.Errorf("invalid file %s: %w", pf.File, err)
+		}
+		infile = filepath.Join(origin, name)
 	}
 
 	archive, err := debos.NewArchive(infile)
+	if err != nil {
+		return fmt.Errorf("failed to open archive %s: %w", infile, err)
+	}
+	var input *os.File
+	if pf.File == "" {
+		input, err = os.Open(origin)
+	} else {
+		input, err = os.OpenInRoot(origin, name)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to open archive %s: %w", infile, err)
+	}
+	defer func() { _ = input.Close() }()
+
+	destDir, err := debos.RootRelativePath(pf.Destdir)
+	if err != nil {
+		return fmt.Errorf("invalid destdir %s: %w", pf.Destdir, err)
+	}
+	root, err := os.OpenRoot(context.Rootdir)
+	if err != nil {
+		return fmt.Errorf("failed to open rootfs: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := debos.MkdirAllInRoot(root, destDir, 0o755); err != nil {
+		return fmt.Errorf("could not create destination '%s' inside target rootfs: %w", destDir, err)
+	}
+	destination, err := root.Open(destDir)
+	if err != nil {
+		return fmt.Errorf("could not open destination '%s' inside target rootfs: %w", destDir, err)
+	}
+	defer func() { _ = destination.Close() }()
+
+	archive, err = debos.NewArchive("/proc/self/fd/3", archive.Type())
 	if err != nil {
 		return fmt.Errorf("failed to open archive %s: %w", infile, err)
 	}
@@ -110,21 +152,7 @@ func (pf *UnpackAction) Run(context *debos.Context) error {
 			return fmt.Errorf("failed to set archive compression: %w", err)
 		}
 	}
-
-	destDir := context.Rootdir
-	if len(pf.Destdir) > 0 {
-		destDir, err = debos.RestrictedPath(context.Rootdir, pf.Destdir)
-		if err != nil {
-			return fmt.Errorf("invalid destdir %s: %w", pf.Destdir, err)
-		}
-
-		err := os.MkdirAll(destDir, 0o755)
-		if err != nil {
-			return fmt.Errorf("could not create destination '%s' inside target rootfs: %w", destDir, err)
-		}
-	}
-
-	if err := archive.Unpack(destDir); err != nil {
+	if err := archive.UnpackWithFiles("/proc/self/fd/4", input, destination); err != nil {
 		return fmt.Errorf("failed to unpack %s: %w", infile, err)
 	}
 
